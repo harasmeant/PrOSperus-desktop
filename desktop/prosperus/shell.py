@@ -27,6 +27,7 @@ from .quick_settings import QuickSettings, scrollable, toggle_builtin
 from PySide6.QtWidgets import QWidgetAction
 from . import motion
 from .charts import insert_charts
+from .diagrams import insert_diagrams
 from .code_blocks import separate_fences, style_code
 from .math_text import math_to_html
 from .theme_state import publish as publish_theme
@@ -220,8 +221,8 @@ class NotePanel(QFrame):
 
     # Dibuja las gráficas y colorea los bloques de código de la nota
     def render_markdown(self, markdown, reader=None):
-        reader = reader or self.reader
-        scroll = reader.verticalScrollBar().value()  # al escribir, la vista previa no salta arriba
+        reader, original = reader or self.reader, markdown
+        scroll =reader.verticalScrollBar().value()  # al escribir, la vista previa no salta arriba
         # El nombre ya está en la cabecera del panel: no repetir un primer título igual.
         first, _, rest = markdown.lstrip().partition('\n')
         if first.startswith('# ') and first[2:].strip() == self.path.stem:
@@ -230,6 +231,10 @@ class NotePanel(QFrame):
         # ```grafica: tabla de datos → imagen; después, ```python, ```java…: colores por lenguaje.
         room = self.width() - 110 if reader is self.reader else reader.viewport().width() - 30
         insert_charts(reader.document(), self.colors, max(360, min(720, room)))
+        # ```mermaid: se dibuja aparte y, al terminar, se repinta la nota si no ha cambiado.
+        reader._markdown = original
+        insert_diagrams(reader.document(), self.colors, max(360, min(720, room)),
+                        lambda: reader._markdown is original and self.render_markdown(original, reader))
         style_code(reader.document(), self.colors)
         block = reader.document().begin()
         anchors = []
@@ -2185,6 +2190,7 @@ def main():
     parser.add_argument('--system-session', action='store_true')
     parser.add_argument('--screenshot', type=Path)
     args = parser.parse_args()
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)  # lo pide Qt WebEngine (diagramas)
     app = QApplication(sys.argv[:1]); app.setApplicationName('PrOSperus desktop')
     app.setDesktopFileName('org.prosperus.Desktop')
     from .appearance import speak_spanish; speak_spanish(app)

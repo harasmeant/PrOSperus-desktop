@@ -20,6 +20,7 @@ RUN apt-get install -y dracut dracut-live systemd systemd-sysv udev libpam-syste
        sway swaybg xwayland greetd \
        python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtwidgets \
        python3-pyside6.qtopengl python3-pyside6.qtopenglwidgets qt6-wayland qt6-translations-l10n \
+       python3-pyside6.qtwebenginecore \
        python3-gi gir1.2-glib-2.0 python3-pygments python3-evdev \
        libgl1-mesa-dri libegl1 libgl1 mesa-vulkan-drivers \
        dbus polkitd kbd fonts-dejavu \

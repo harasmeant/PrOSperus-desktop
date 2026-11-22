@@ -24,7 +24,8 @@ más equipos. No lo uses aún como sistema principal ni con datos sin copia de s
   nuevos o importar carpetas existentes sin modificar los originales.
 - **Mapa:** las notas y subcarpetas de la carpeta actual alrededor del centro.
   Se navega con ratón, flechas, Tab e Intro; Esc vuelve atrás.
-- **Notas:** ventanas flotantes con edición Markdown, bloques de código y gráficas;
+- **Notas:** ventanas flotantes con edición Markdown, bloques de código, gráficas y
+  diagramas Mermaid (mermaid.js 11.4.1, MIT, incluido en `desktop/prosperus/vendor/`);
   guardado explícito y aviso si el archivo cambió fuera.
 - **Archivos:** crear, copiar, pegar, duplicar, arrastrar desde otro gestor,
   renombrar (actualizando enlaces), papelera recuperable, ocultar carpetas,
