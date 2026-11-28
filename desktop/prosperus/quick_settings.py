@@ -119,6 +119,34 @@ def parse_devices(text):
     return found
 
 
+def parse_battery(text):
+    """`bluetoothctl info MAC` -> porcentaje («Battery Percentage: 0x50 (80)») o None."""
+    import re
+    match = re.search(r'Battery Percentage:\s*0x[0-9a-fA-F]+\s*\((\d+)\)', text or '')
+    return int(match.group(1)) if match else None
+
+
+def device_batteries(root='/sys/class/power_supply'):
+    """Baterías de ratones, teclados y mandos que ve el núcleo (scope Device, no la del portátil):
+    [(nombre, '80 %' o el nivel en palabras si el aparato no da porcentaje)]."""
+    def read(entry, name):
+        try:
+            with open(os.path.join(root, entry, name)) as handle:
+                return handle.read().strip()
+        except OSError:
+            return ''
+    levels = {'Full': 'llena', 'High': 'alta', 'Normal': 'normal', 'Low': 'baja', 'Critical': 'crítica'}
+    found = []
+    for entry in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        if read(entry, 'scope') != 'Device':
+            continue
+        capacity, level = read(entry, 'capacity'), read(entry, 'capacity_level')
+        value = f'{capacity} %' if capacity.isdigit() else levels.get(level)
+        if value:
+            found.append((read(entry, 'model_name') or entry, value))
+    return found
+
+
 def builtin_inputs(text):
     """Teclado y touchpad integrados según `swaymsg -t get_inputs --raw`: [(identificador, activo)].
     El teclado del portátil va por el controlador PS/2 (i8042), que Linux llama «AT Translated
@@ -281,10 +309,19 @@ class QuickSettings(QFrame):
         self.bt_btn = QPushButton("Buscar")
         self.bt_btn.clicked.connect(lambda: self.slow('bt-scan', [['bluetoothctl', '--timeout', '8', 'scan', 'on']]))
         self.bt_row.addWidget(self.bluetooth)
+        # Baterías de los aparatos inalámbricos conectados: se despliegan bajo la fila.
+        self.bat_btn = QPushButton("Baterías")
+        self.bat_btn.setCheckable(True)
+        self.bat_btn.setToolTip("Carga de los ratones, teclados, auriculares y mandos conectados")
+        self.bat_btn.toggled.connect(lambda on: (self.batteries.setVisible(on), self.refresh()))
         self.bt_row.addWidget(self.bt_btn)
+        self.bt_row.addWidget(self.bat_btn)
         self.bt_row.addStretch(1)
         self.section('Bluetooth')
         self.box.addLayout(self.bt_row)
+        self.batteries = QLabel(objectName='hint', wordWrap=True)
+        self.batteries.hide()
+        self.box.addWidget(self.batteries)
         # Dispositivos: un clic conecta, desconecta o empareja uno nuevo.
         self.devices = self.device_list(self.use_device)
 
@@ -557,6 +594,8 @@ class QuickSettings(QFrame):
         self.bt_btn.setText('Buscando…' if 'bt-scan' in self.pending else 'Buscar')
         self.bluetooth.setText('No disponible' if bt_st is None else ('Activado' if bt_st else 'Desactivado'))
         self.bluetooth.setChecked(bool(bt_st))
+        self.batteries.setText('\n'.join(f'{name} · {value}' for name, value in state.get('batteries') or [])
+                               or 'Ningún aparato conectado informa de su batería.')
         self.dnd.setChecked('do-not-disturb' in (state['mode'] or ''))
         self.builtin = state.get('builtin') or []
         for widget in (self.kbd_title, self.kbd, self.kbd_note):
@@ -578,10 +617,17 @@ def collect():
     wifi = run(['nmcli', 'radio', 'wifi'])
     bluetooth = parse_powered(run(['bluetoothctl', 'show'])) if adapter else None
     devices = None
+    batteries = device_batteries()
     if bluetooth:
         devices = (parse_devices(run(['bluetoothctl', 'devices'])),
                    set(parse_devices(run(['bluetoothctl', 'devices', 'Connected']))),
                    set(parse_devices(run(['bluetoothctl', 'devices', 'Paired']))))
+        # Auriculares y demás que BlueZ conoce; un ratón Bluetooth puede salir también en el núcleo.
+        seen = {name for name, _ in batteries}
+        for mac in sorted(devices[1]):
+            level = parse_battery(run(['bluetoothctl', 'info', mac]))
+            if level is not None and devices[0].get(mac) not in seen:
+                batteries.append((devices[0].get(mac, mac), f'{level} %'))
     return {'brightness': parse_brightness(run(['brightnessctl', '-m', '-c', 'backlight'])),
             'volume': parse_volume(run(['wpctl', 'get-volume', '@DEFAULT_AUDIO_SINK@'])),
             'wifi': wifi,
@@ -592,6 +638,7 @@ def collect():
             'devices': devices,
             'connections': run(['nmcli', '-t', '-f', 'NAME', 'connection', 'show', '--active']),
             'bluetooth': bluetooth,
+            'batteries': batteries,
             'mode': run(['makoctl', 'mode']),
             'builtin': builtin_inputs(quiet(['swaymsg', '-t', 'get_inputs', '--raw'])),
             'sinks': parse_sinks(run(['wpctl', 'status'])),

@@ -88,6 +88,26 @@ class VaultTests(unittest.TestCase):
         self.assertNotIn('Secret.md', names)
         self.assertNotIn('Hidden.md', names)
 
+    def test_usb_link_in_root_or_project_is_browsable_but_other_escapes_are_not(self):
+        media = Path(self.temp.name) / 'media'
+        usb = media / 'user/DATOS'
+        (usb / 'Fotos').mkdir(parents=True)
+        (usb / 'Fotos/Viaje.md').write_text('playa')
+        (usb / 'Fuera').symlink_to(Path(self.temp.name) / 'vault/Proyecto/..' / '..')  # salida dentro del USB
+        (self.root / 'USB DATOS').symlink_to(usb)
+        (self.root / 'Proyecto/USB DATOS').symlink_to(usb)  # o en un proyecto (el escritorio que se veía)
+        (self.root / 'Proyecto/Sub').mkdir()
+        (self.root / 'Proyecto/Sub/Atajo').symlink_to(usb)  # más adentro no cuenta
+        with patch.object(Vault, 'MOUNTS', (media,)), patch('prosperus.model.os.path.ismount', lambda p: p == usb):
+            self.assertEqual(self.vault.checked('USB DATOS/Fotos/Viaje.md'), self.root / 'USB DATOS/Fotos/Viaje.md')
+            self.assertIn(self.root / 'USB DATOS/Fotos/Viaje.md', list(self.vault.notes()))
+            self.assertEqual(self.vault.checked('Proyecto/USB DATOS/Fotos'), self.root / 'Proyecto/USB DATOS/Fotos')
+            for escape in ('USB DATOS/Fuera', 'USB DATOS/../..', 'Proyecto/Sub/Atajo', 'Proyecto/USB DATOS/Fuera'):
+                with self.assertRaises(ValueError):
+                    self.vault.checked(escape)
+        with self.assertRaises(ValueError):  # sin montar, el enlace no abre nada
+            self.vault.checked('USB DATOS')
+
     def test_ambiguous_names_and_missing_targets(self):
         (self.root / 'Other').mkdir()
         (self.root / 'Other/Árbol.md').write_text('duplicate')
@@ -410,6 +430,17 @@ class LinkLayoutTests(unittest.TestCase):
             (root / 'A/dos.md').write_text('# dos'); (root / 'B/tres.md').write_text('# tres')
             vault = Vault(root)
             self.assertEqual(vault.links(root / 'A/uno.md'), {root / 'A/dos.md', root / 'B/tres.md'})
+            # Carpetas y archivos también son destinos (ramas en el mapa); las imágenes incrustadas no.
+            (root / 'B/foto.png').write_bytes(b'x')
+            (root / 'A/cuatro.md').write_text('[[B]] [pdf](../B/foto.png) ![img](../B/foto.png)')
+            self.assertEqual(vault.links(root / 'A/cuatro.md'), {root / 'B', root / 'B/foto.png'})
+            self.assertEqual(vault.resolve_note('B', root / 'A/uno.md', any_kind=True), root / 'B')
+            (root / 'B/Hondo/Taller').mkdir(parents=True); vault.forget_index()
+            self.assertEqual(vault.resolve_note('Taller', root / 'A/uno.md', any_kind=True), root / 'B/Hondo/Taller')
+            with self.assertRaises(FileNotFoundError):
+                vault.resolve_note('Taller', root / 'A/uno.md')  # sin any_kind solo valen notas
+            with self.assertRaises(ValueError):
+                vault.resolve_note('../B/foto.png', root / 'A/uno.md')
         points = ellipse_points(4, 0, 0, 300, 200)
         moved = force_layout(points, {(0, 2): 5}, 0, 0, 300, 200)
         dist = lambda p, q: ((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2) ** .5
@@ -466,6 +497,24 @@ class RenameTrashTests(unittest.TestCase):
                 vault.trash(root / '.papelera')
             with self.assertRaises(ValueError):
                 vault.rename(root, 'x')
+
+    def test_rename_any_file_keeps_name_history(self):
+        import tempfile
+        from pathlib import Path
+        from prosperus.model import Vault, previous_names
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'foto.jpg').write_bytes(b'x')
+            (root / 'Nota.md').write_text('![](foto.jpg)\n', encoding='utf-8')
+            vault = Vault(root)
+            first, updated = vault.rename(root / 'foto.jpg', 'playa.jpg')
+            self.assertEqual(first, root / 'playa.jpg')
+            self.assertEqual(updated, [root / 'Nota.md'])  # el enlace a la imagen se actualiza
+            second, _ = vault.rename(first, 'playa 2026.jpg')
+            history = previous_names(second)
+            if history:  # sin xattr (tmpfs antiguo, FAT) no hay historial, pero el renombrado funciona
+                self.assertEqual(history, ['foto.jpg', 'playa.jpg'])
+            self.assertEqual(previous_names(root / 'Nota.md'), [])
 
     def test_trash_remembers_origin_and_restores_without_overwriting(self):
         import tempfile

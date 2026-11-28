@@ -753,3 +753,22 @@ Orden de prueba propuesto (cada uno, cerrar sesión): 1) quitar `graficas` (AMD 
 `WLR_NO_HARDWARE_CURSORS=1`; 2) + `WLR_RENDERER=vulkan`; 3) HDMI a 60 Hz fijo y NVIDIA en
 máximo rendimiento; 4) como referencia, una sesión GNOME para saber si es Sway o el controlador;
 5) si nada sirve, probar niri (cambio grande: solo como plan B documentado).
+
+## 2026-11-18 — Arrastrar archivos del mapa a otras aplicaciones
+
+- Las tarjetas y hojas del mapa se arrastran con el arrastre del sistema (`file_drag` en `file_actions.py`): soltadas sobre Okular abren el PDF; sobre Zen (WhatsApp Web, correo) lo adjuntan. Solo copia: la aplicación de destino no puede borrar el original. Con varias tarjetas elegidas (Ctrl+clic) se arrastran todas.
+- Soltada en el propio escritorio, la tarjeta sigue encajando en el hueco más cercano o entra en la carpeta de debajo; no se duplica. Las hojas soltadas en el escritorio no hacen nada.
+- Zen (Flatpak) lee `~/Proyectos` en solo lectura (override del sistema); sin eso no podía abrir lo que se le suelta.
+- `file_drag` lo escribió qwen2.5-coder:7b en local, correcto a la primera (se quitó MoveAction). Revisión del diff con Nemotron 3 Ultra (OpenRouter): sin fallos reales. 269 pruebas correctas. Sin probar aún en Sway real.
+
+## 2026-11-19 — Enlaces de notas a carpetas, proyectos y archivos
+
+- Pulsar un enlace en una nota abre lo que señala: una carpeta o proyecto navega a ella; otro archivo se abre con su programa (`activate`); una nota, como antes (con `#encabezado`). `resolve_note(..., any_kind=True)`; si una nota y una carpeta se llaman igual, gana la nota.
+- `[[Laboratorio]]` sin ruta busca la carpeta en toda la bóveda (índice `note_index` ampliado con carpetas por nombre); con varias del mismo nombre pide la ruta.
+- `links()` devuelve también carpetas y archivos, así que el mapa dibuja ramas de una nota a una carpeta. Las imágenes incrustadas (`![](...)`) no cuentan. Si lo enlazado no tiene tarjeta en pantalla, la rama va a la tarjeta visible más cercana que lo contiene.
+
+## 2026-11-28 — USB solo en el escritorio abierto · pendiente: aislar los escritorios
+
+- Al enchufar un USB, `usb_watch.py` lanza `prosperus-usb montar <proyecto>`: el enlace `USB <etiqueta>` va dentro del proyecto que se ve (no en la raíz) y se abre su carpeta. Si el mismo USB estaba enlazado en otro proyecto, se quita: solo se ve en uno. `expulsar` busca los enlaces en la raíz y en los proyectos. `Vault._mounted` acepta el enlace en la raíz o en un proyecto, no más adentro.
+- Modo duplicar: `wl-mirror` (`at.yrlf.wl_mirror`) entra en `SHELL_IDS` y Sway lo abre siempre a pantalla completa; antes el gestor de ventanas lo colocaba en mosaico y partía la pantalla del portátil.
+- **Pendiente — aislamiento real por escritorio.** Hoy el enlace solo decide dónde se ve el USB en el mapa: está montado en `/run/media/…` y cualquier programa nativo del usuario lo lee, igual que lee los demás proyectos. Solo los Flatpak (Zen: `~/Proyectos:ro`) quedan fuera de `/run/media`. Idea: lanzar los programas de cada escritorio en una sandbox (bwrap o `flatpak run --filesystem=` por proyecto) que solo monte la carpeta de ese proyecto, su USB y la carpeta de entrada; el override de Zen pasaría de todo `~/Proyectos` al proyecto abierto. Decidir: qué hacer con la consola (kitty) y Claude Code, que hoy ven todo `~/Proyectos`, y cómo se copian cosas entre escritorios a propósito.

@@ -40,7 +40,7 @@ from .launcher import ApplicationBrowser, ApplicationService
 from .window_manager import WindowManager
 from .window_controls import HoverControls
 from .window_layouts import LayoutOptions, Rect, arrange, nearest_order, screen_profile
-from .file_actions import FileActions, local_paths
+from .file_actions import FileActions, file_drag, local_paths
 from .desktop_keys import DesktopKeys, SHORTCUT_HELP
 from .controls import ControlsDialog, SessionControls
 from .layout_settings import LayoutDialog
@@ -399,9 +399,13 @@ class MapNode(QPushButton):
         press = getattr(self, 'press', None)
         if (press is not None and event.buttons() & Qt.MouseButton.LeftButton
                 and (self.surface.dragging is self or (event.position().toPoint() - press).manhattanLength() >= QApplication.startDragDistance())):
-            # Arrastrar la tarjeta por el escritorio; al soltar encaja en el hueco más cercano.
-            self.surface.dragging = self; self.raise_()
-            self.move(self.mapToParent(event.position().toPoint() - press)); self.surface.update()
+            # Arrastre del sistema: soltada en otra aplicación la abre ahí (Okular, Zen…);
+            # soltada en el escritorio encaja en el hueco más cercano (Surface.dropEvent).
+            selection = self.surface.selection
+            paths = list(selection) if self.path in selection else [self.path]
+            self.press = None; self.surface.dragging = self; self.surface.drag_hotspot = press
+            file_drag(self, paths, press)
+            self.surface.dragging = None; self.setDown(False)
             return
         super().mouseMoveEvent(event)
 
@@ -419,8 +423,6 @@ class MapNode(QPushButton):
     # Abrir nodo al soltar botón izquierdo sin arrastrar
     def mouseReleaseEvent(self, event):
         self.press = None
-        if self.surface.dragging is self:
-            self.setDown(False); self.surface.drop(self); event.accept(); return
         open_path = (not self.center and event.button() == Qt.MouseButton.LeftButton
                      and self.rect().contains(event.position().toPoint())
                      and event.modifiers() == Qt.KeyboardModifier.NoModifier
@@ -507,6 +509,20 @@ class LeafNode(QPushButton):
         self.setToolTip(self.text_value if path is None else str(path.relative_to(surface.shell.vault.root)))
         self.setAccessibleName(self.text_value)
         self.clicked.connect(self.open)
+
+    def mousePressEvent(self, event):
+        self.press = event.position().toPoint() if event.button() == Qt.MouseButton.LeftButton else None
+        super().mousePressEvent(event)
+
+    # Arrastrar la hoja a otra aplicación para abrirla allí (dentro del escritorio no hace nada)
+    def mouseMoveEvent(self, event):
+        press = getattr(self, 'press', None)
+        if (self.path is not None and press is not None and event.buttons() & Qt.MouseButton.LeftButton
+                and (event.position().toPoint() - press).manhattanLength() >= QApplication.startDragDistance()):
+            self.press = None
+            file_drag(self, [self.path], press); self.setDown(False)
+            return
+        super().mouseMoveEvent(event)
 
     def open(self):
         # «+N más» entra en la carpeta; el resto abre el archivo o la subcarpeta.
@@ -680,11 +696,18 @@ class Surface(QWidget):
         self.show_menu(event.globalPos())
 
     def dragEnterEvent(self, event):
+        if isinstance(event.source(), LeafNode):
+            event.ignore(); return
         if event.mimeData().hasUrls():
             event.setDropAction(Qt.DropAction.CopyAction); event.accept()
 
     # Copiar archivos arrastrados a la carpeta correcta
     def dropEvent(self, event):
+        if event.source() is not None and event.source() is self.dragging:
+            # Tarjeta propia: no se copia, cambia de hueco o entra en la carpeta de debajo.
+            self.dragging.move(event.position().toPoint() - self.drag_hotspot)
+            event.setDropAction(Qt.DropAction.CopyAction); event.accept()
+            self.drop(self.dragging); return
         try:
             paths = local_paths(event.mimeData())
             if paths:
@@ -955,6 +978,13 @@ class Surface(QWidget):
                 shown[leaf.path] = leaf
         node_of = {node.path: i for i, node in enumerate(self.nodes)}
         vault = self.shell.vault
+
+        def nearest(path, table):
+            """Lo enlazado o, si no está en pantalla, la tarjeta visible más cercana que lo contiene."""
+            for candidate in (path, *path.parents):
+                if candidate in table:
+                    return table[candidate]
+            return None
         for i, node_files in files.items():
             for f in node_files:
                 try:
@@ -962,13 +992,13 @@ class Surface(QWidget):
                 except (OSError, ValueError):
                     continue
                 for t in targets:
-                    j = node_of.get(t)
+                    j = nearest(t, node_of)
                     if j is not None and j != i:
                         key = (min(i, j), max(i, j))
                         self.link_weights[key] = self.link_weights.get(key, 0) + 1
-                    if f in shown and t in shown:
-                        wa = shown[f]
-                        wb = shown[t]
+                    wa, wb = nearest(f, shown), nearest(t, shown)
+                    # Un enlace a algo de la propia carpeta sin tarjeta propia no dibuja rama hacia sí misma.
+                    if wa is not None and wb is not None and (t in shown or j != i):
                         if wa is not wb:
                             pair_id = (id(wa), id(wb))
                             if pair_id not in seen_pairs and (pair_id[1], pair_id[0]) not in seen_pairs:
@@ -1264,6 +1294,10 @@ class Desktop(QMainWindow):
             from .incoming import Incoming
             self.incoming = Incoming(self, self.current_project)
             self.incoming.message.connect(self.status.setText)
+            # USB: solo en el proyecto que se ve, y se abre su carpeta.
+            from .usb_watch import UsbWatch
+            self.usb = UsbWatch(self, self.current_project)
+            self.usb.opened.connect(self.navigate)
         self.keys = DesktopKeys(self)
         self.drawer = ProjectDrawer(self)
         self.edge = ProjectEdge(self)
@@ -1560,6 +1594,9 @@ class Desktop(QMainWindow):
         dialog = HardwareDialog(self); show_dialog(dialog)
 
     def show_help(self):
+        from .context_help import explain_under_cursor
+        if explain_under_cursor():  # F1 sobre un control con explicación: solo su bocadillo
+            return
         dialog = QDialog(self); dialog.setWindowTitle('Atajos y manejo del escritorio'); dialog.resize(640, 570)
         layout = QVBoxLayout(dialog)
         text = QTextBrowser(); text.setMarkdown(SHORTCUT_HELP); layout.addWidget(text)
@@ -1713,6 +1750,8 @@ class Desktop(QMainWindow):
             self.apply_appearance(); self.render()
             for panel in self.panels.values():
                 panel.setVisible(panel.project == self.folder and not panel.minimized)
+                if panel.isVisible():
+                    panel.raise_()  # render() acaba de crear tarjetas encima de las notas que estaban ocultas
             self.update_dock()
             if self.drawer.isVisible():
                 self.drawer.refresh()
@@ -1947,11 +1986,12 @@ class Desktop(QMainWindow):
     def _open_under(self, paths):
         return [p for p in self.panels if any(p == q or p.is_relative_to(q) for q in paths)]
 
-    # Renombra notas o carpetas y actualiza los enlaces que apuntan a ellas
+    # Renombra archivos o carpetas y actualiza los enlaces que apuntan a ellos
     def rename_path(self, path):
         if self._open_under([path]):
             self.status.setText('Cierra primero la nota abierta para renombrarla.'); return
-        current = path.stem if path.is_file() else path.name
+        # En notas se edita sin «.md» (se añade solo); en el resto, el nombre completo para no perder la extensión.
+        current = path.stem if path.is_file() and path.suffix.lower() == '.md' else path.name
         name, ok = QInputDialog.getText(self, 'Renombrar', 'Nuevo nombre:', text=current)
         if not ok or not name.strip() or name.strip() == current:
             return
@@ -1963,6 +2003,26 @@ class Desktop(QMainWindow):
         self.navigate(target if target.is_dir() and path == self.folder else self.folder if self.folder.exists() else target.parent)
         self.refresh_projects()
         self.status.setText(f'Renombrado a {target.name}' + (f' · enlaces actualizados en {len(updated)} notas' if updated else ''))
+
+    # Propiedades: ubicación, tamaño, fecha y los nombres anteriores del elemento
+    def show_properties(self, path):
+        from datetime import datetime
+        from .model import previous_names
+        try:
+            info = path.stat()
+        except OSError as error:
+            QMessageBox.warning(self, 'Propiedades', str(error)); return
+        size = info.st_size if path.is_file() else sum(f.stat().st_size for f in path.rglob('*') if f.is_file() and not f.is_symlink())
+        shown = f'{size} B'
+        for unit in ('KB', 'MB', 'GB', 'TB'):
+            if size >= 1024:
+                size /= 1024; shown = f'{size:.1f} {unit}'
+        history = previous_names(path)
+        lines = [f'Nombre: {path.name}', f'Ubicación: {path.parent}', f'Tamaño: {shown}',
+                 'Modificado: ' + datetime.fromtimestamp(info.st_mtime).strftime('%d/%m/%Y %H:%M'), '',
+                 'Nombres anteriores:' if history else 'Nombres anteriores: ninguno']
+        lines += [f'  {n}' for n in reversed(history)]  # el más reciente primero
+        QMessageBox.information(self, 'Propiedades', '\n'.join(lines))
 
     # Mover selección a papelera con validación y estado actualizado
     def trash_paths(self, paths):
@@ -2068,7 +2128,10 @@ class Desktop(QMainWindow):
 
     def follow_link(self, url, source):
         try:
-            path = self.vault.resolve_note(url.toString(), source); self.open_note(path)
+            path = self.vault.resolve_note(url.toString(), source, any_kind=True)
+            if path.suffix.lower() != '.md' or path.is_dir():
+                self.activate(path); return  # carpeta/proyecto: navegar; otro archivo: su programa
+            self.open_note(path)
             if url.fragment() and path in self.panels:
                 self.panels[path].reader.scrollToAnchor(url.fragment())
         except (OSError, ValueError) as error:

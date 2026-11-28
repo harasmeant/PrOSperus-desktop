@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 from pathlib import Path
 
-from PySide6.QtCore import QMimeData, QObject, QThread, QUrl, Signal, Slot
+from PySide6.QtCore import QMimeData, QObject, Qt, QThread, QUrl, Signal, Slot
+from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu
 
 from .transfers import copy_into
@@ -16,6 +17,18 @@ def local_paths(mime):
     if any(not url.isLocalFile() for url in urls):
         raise ValueError('Selecciona archivos locales; no se importan enlaces de Internet.')
     return [Path(url.toLocalFile()) for url in urls]
+
+
+# Arrastre del sistema: Okular, Zen (WhatsApp Web) u otro gestor reciben los archivos.
+# Solo copia: así ninguna aplicación de destino puede borrar el original.
+def file_drag(widget, paths, hotspot):
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile(str(p)) for p in paths])
+    drag = QDrag(widget)
+    drag.setMimeData(mime)
+    drag.setPixmap(widget.grab())
+    drag.setHotSpot(hotspot)
+    return drag.exec(Qt.DropAction.CopyAction, Qt.DropAction.CopyAction)
 
 
 # Worker que ejecuta copias en un hilo separado para no bloquear la interfaz
@@ -141,6 +154,8 @@ class FileActions(QObject):
         move.setEnabled(bool(paths) and not self.busy)
         rename = menu.addAction('Renombrar…\tF2', lambda: self.shell.rename_path(paths[0]))
         rename.setEnabled(len(paths) == 1 and not self.busy)
+        if len(paths) == 1:
+            menu.addAction('Propiedades', lambda: self.shell.show_properties(paths[0]))
         trash = menu.addAction('Mover a la papelera\tSupr', lambda: self.shell.trash_paths(paths))
         trash.setEnabled(bool(paths) and not self.busy)
         # Clasificar a mano (nunca automático): «Mover a Imágenes», o «a su carpeta» si son de varios tipos.

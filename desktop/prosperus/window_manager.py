@@ -14,7 +14,7 @@ import threading
 import time
 from PySide6.QtCore import QObject, Signal
 
-from .window_session import (request, walk, DESKTOP_ID, SHELL_IDS, apply, targets,
+from .window_session import (request, walk, DESKTOP_ID, MIRROR_ID, SHELL_IDS, apply, targets,
                              Arrangement, load_arrangement, save_arrangement)
 from .window_drag import DragTracker
 from .window_layouts import LayoutOptions, nearest_order
@@ -393,7 +393,7 @@ class WindowManager(QObject):
                         request(0, f'[con_id={n["id"]}] fullscreen enable')
                         break
             else:
-                request(0, '[floating] fullscreen disable')
+                request(0, f'[floating] fullscreen disable; [app_id="{MIRROR_ID}"] fullscreen enable')
                 self.arrange_nearest()
         except (OSError, ValueError) as e:
             self.message.emit(f'Error al cambiar modo: {e}')

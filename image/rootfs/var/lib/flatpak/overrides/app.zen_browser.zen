@@ -1,3 +1,4 @@
 [Context]
 # PrOSperus: las descargas van a la carpeta de entrada, que el escritorio reparte por proyectos.
-filesystems=~/.local/share/prosperus/entrantes;
+# Proyectos en solo lectura: los archivos arrastrados desde el mapa (WhatsApp Web, correo…) se pueden adjuntar.
+filesystems=~/.local/share/prosperus/entrantes;~/Proyectos:ro;

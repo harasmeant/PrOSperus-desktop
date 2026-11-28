@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import os as _os; _os.environ.pop('SWAYSOCK', None)  # los tests no deben tocar la sesión Sway real
+import os
+import tempfile
 import unittest
 
-from prosperus.quick_settings import parse_devices, parse_networks, parse_sinks, parse_track
+from prosperus.quick_settings import device_batteries, parse_battery, parse_devices, parse_networks, parse_sinks, parse_track
 
 STATUS = """PipeWire 'pipewire-0' [1.4.9, user@host, cookie:1]
  └─ Clients:
@@ -75,6 +77,23 @@ class ScrollableMenuTest(unittest.TestCase):
         menu.close()
 
 
+class BatteryTest(unittest.TestCase):
+    def test_bluetoothctl(self):
+        self.assertEqual(parse_battery('\tConnected: yes\n\tBattery Percentage: 0x50 (80)\n'), 80)
+        self.assertIsNone(parse_battery('\tConnected: yes\n'))
+
+    def test_sysfs(self):
+        with tempfile.TemporaryDirectory() as root:
+            for entry, files in (('BAT0', {'scope': 'System', 'capacity': '50'}),
+                                 ('hidpp_battery_0', {'scope': 'Device', 'capacity': '72', 'model_name': 'MX Master 3'}),
+                                 ('hid-pad-battery', {'scope': 'Device', 'capacity_level': 'Low'})):
+                os.mkdir(os.path.join(root, entry))
+                for name, value in files.items():
+                    with open(os.path.join(root, entry, name), 'w') as handle:
+                        handle.write(value + '\n')
+            self.assertEqual(device_batteries(root), [('hid-pad-battery', 'baja'), ('MX Master 3', '72 %')])
+
+
 if __name__ == '__main__':
     unittest.main()
 
@@ -117,4 +136,3 @@ class BuiltinInputTests(unittest.TestCase):
         self.assertTrue(all(c[0] == 'swaymsg' and c[1].endswith('events disabled') for c in calls))
         panel.apply(dict(state, builtin=[]))
         self.assertTrue(panel.kbd.isHidden())
-

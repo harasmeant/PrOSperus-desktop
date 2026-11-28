@@ -26,6 +26,25 @@ ORIGINS = '.origen.json'  # dentro de .papelera: de dónde venía cada elemento
 WIKILINK = re.compile(r'\[\[([^\]\n|#]+)((?:#[^\]\n|]*)?)((?:\|[^\]\n]*)?)\]\]')
 # group(1) = target (may contain folders, may end in .md), group(2) = '#heading' or '', group(3) = '|label' or ''
 
+NAMES_XATTR = 'user.prosperus.names'
+
+
+# Historial de nombres en un atributo extendido: viaja con el archivo al moverlo, sin índice aparte.
+def previous_names(path):
+    try:
+        names = json.loads(os.getxattr(path, NAMES_XATTR))
+        return [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def remember_name(path, old_name):
+    try:
+        os.setxattr(path, NAMES_XATTR, json.dumps(previous_names(path) + [old_name], ensure_ascii=False).encode())
+    except OSError:
+        pass  # sistema de archivos sin xattr (p. ej. FAT): el renombrado vale igual, sin historial
+
+
 def rename_wikilinks(text, old, new):
     """Point wikilinks to note `old` at `new`. Returns (new_text, count)."""
     count = 0
@@ -128,12 +147,31 @@ class Vault:
     # Valida rutas dentro de proyectos sin carpetas ocultas
     def checked(self, path):
         path = Path(path)
-        result = (path if path.is_absolute() else self.root / path).resolve(strict=True)
+        path = path if path.is_absolute() else self.root / path
+        result = path.resolve(strict=True)
         if not result.is_relative_to(self.root):
-            raise ValueError('La ruta queda fuera de la carpeta de proyectos.')
+            result = self._mounted(path, result)
         if any(part.startswith('.') for part in result.relative_to(self.root).parts):
             raise ValueError('Las carpetas ocultas no forman parte de esta vista.')
         return result
+
+    MOUNTS = (Path('/run/media'), Path('/media'))  # donde udisks monta los USB
+
+    def _mounted(self, path, result):
+        """Un USB que prosperus-usb enlazó en la raíz o en un proyecto (<raíz>/Proyecto/USB X -> /run/media/…):
+        se devuelve la ruta vista desde la raíz. Cualquier otro enlace que salga de la carpeta de proyectos se rechaza."""
+        lexical = Path(os.path.normpath(path))
+        if lexical.is_relative_to(self.root) and lexical != self.root:
+            parts = lexical.relative_to(self.root).parts
+            link = self.root / parts[0]
+            if not link.is_symlink() and len(parts) > 1:
+                link = link / parts[1]
+            if link.is_symlink():
+                target = link.resolve(strict=True)
+                if any(target.is_relative_to(base) and target != base for base in self.MOUNTS) \
+                        and os.path.ismount(target) and result.is_relative_to(target):
+                    return link / result.relative_to(target)
+        raise ValueError('La ruta queda fuera de la carpeta de proyectos.')
 
     # Lista archivos visibles no carpetas ni wallpapers
     def entries(self, folder):
@@ -155,8 +193,8 @@ class Vault:
         return (path for path in self.files(folder) if path.suffix.lower() == '.md')
 
     # Listar archivos sin ocultos ni enlaces
-    def files(self, folder=None):
-        # Do not follow directory symlinks or descend hidden directories.
+    def files(self, folder=None, dirs=None):
+        # Do not follow directory symlinks or descend hidden directories. `dirs` recoge las carpetas recorridas.
         pending = [self.checked(folder or self.root)]
         seen = set()
         while pending:
@@ -172,6 +210,8 @@ class Vault:
             for path in entries:
                 if path.is_dir():
                     pending.append(path)
+                    if dirs is not None:
+                        dirs.append(path)
                 else:
                     yield path
 
@@ -297,11 +337,10 @@ class Vault:
         path = self.checked(path)
         if path == self.root:
             raise ValueError('No se puede renombrar la carpeta de proyectos.')
-        note = path.is_file()
-        if note and path.suffix.lower() != '.md':
-            raise ValueError('Solo se renombran notas Markdown y carpetas.')
+        note = path.is_file() and path.suffix.lower() == '.md'
         target = self.child_path(path.parent, name, note=note)
         os.rename(path, target)
+        remember_name(target, path.name)
         updated = []
         for other in list(self.notes()):
             try:
@@ -418,11 +457,14 @@ class Vault:
         cuando cambian los archivos (vigilante, F5 y las órdenes del propio escritorio)."""
         now = time.monotonic()
         if self._index is None or now - self._index[0] > self.INDEX_SECONDS:
-            notes = list(self.notes())
-            by_name = {}
+            folders = []
+            notes = [path for path in self.files(dirs=folders) if path.suffix.lower() == '.md']
+            by_name, folders_by_name = {}, {}
             for note in notes:
                 by_name.setdefault(note.name, []).append(note)
-            self._index = (now, notes, by_name, set(notes))
+            for folder in folders:
+                folders_by_name.setdefault(folder.name, []).append(folder)
+            self._index = (now, notes, by_name, set(notes), folders_by_name)
         return self._index[1], self._index[2]
 
     def known_note(self, candidate):
@@ -439,8 +481,9 @@ class Vault:
     def forget_index(self):
         self._index = None
 
-    def resolve_note(self, target, source):
-        """Resolve relative Markdown links and unique wikilink names, within root."""
+    def resolve_note(self, target, source, any_kind=False):
+        """Resolve relative Markdown links and unique wikilink names, within root.
+        Con any_kind también vale una carpeta o un archivo que no sea nota (la nota gana si se llaman igual)."""
         source = self.known_note(source) or self.checked(source)
         parsed = urlsplit(target)
         if parsed.scheme not in ('', 'file') or parsed.netloc:
@@ -448,26 +491,28 @@ class Vault:
         name = unquote(parsed.path)
         if not name:
             return source
-        path = Path(name)
-        if not path.suffix:
-            path = path.with_suffix('.md')
-        if path.suffix.lower() != '.md':
+        raw = Path(name)
+        path = raw if raw.suffix else raw.with_suffix('.md')
+        if path.suffix.lower() != '.md' and not any_kind:
             raise ValueError('El enlace no apunta a una nota Markdown.')
-        candidates = [path] if path.is_absolute() else [source.parent / path, self.root / path]
-        for candidate in candidates:
-            known = self.known_note(candidate)
-            if known is not None:
-                return known
-            if not os.path.lexists(candidate):
-                continue  # no existe: realpath solo hace falta con enlaces simbólicos o rutas raras
-            try:
-                result = self.checked(candidate)
-                if result.is_file():
-                    return result
-            except FileNotFoundError:
-                continue
-        if len(path.parts) == 1:
+        for target in [path] + ([raw] if any_kind and raw != path else []):
+            candidates = [target] if target.is_absolute() else [source.parent / target, self.root / target]
+            for candidate in candidates:
+                known = self.known_note(candidate)
+                if known is not None:
+                    return known
+                if not os.path.lexists(candidate):
+                    continue  # no existe: realpath solo hace falta con enlaces simbólicos o rutas raras
+                try:
+                    result = self.checked(candidate)
+                    if result.is_file() or any_kind:
+                        return result
+                except FileNotFoundError:
+                    continue
+        if len(path.parts) == 1 and path.suffix.lower() == '.md':
             matches = self.note_index()[1].get(path.name, [])
+            if not matches and any_kind and raw != path:
+                matches = self._index[4].get(raw.name, [])  # [[Laboratorio]] → la carpeta con ese nombre
             if len(matches) == 1:
                 return matches[0]
             if len(matches) > 1:
@@ -492,19 +537,19 @@ class Vault:
                        for i, chunk in enumerate(chunks))
 
     def links(self, path):
-        """Notas a las que enlaza `path` (wikilinks y enlaces Markdown locales)."""
+        """Notas, carpetas y archivos a los que enlaza `path` (wikilinks y enlaces Markdown locales, no imágenes incrustadas)."""
         # shortcut: un wikilink por nombre recorre todas las notas; añadir índice si la bóveda crece.
         text = self.read(path)
         chunks = re.split(r'(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`)', text)
         targets = set()
         for chunk in chunks[::2]:
-            found = re.findall(r'\[\[([^\]\n|#]+)', chunk) + re.findall(r'\]\(([^)\s#]+)', chunk)
+            found = re.findall(r'\[\[([^\]\n|#]+)', chunk) + re.findall(r'(?<!!)\[[^\]\n]*\]\(([^)\s#]+)', chunk)
             for target in found:
                 target = target.strip()
                 if re.match(r'^[a-zA-Z][a-zA-Z0-9+.-]*:', target):
                     continue  # enlace con esquema: no es una nota local
                 try:
-                    resolved = self.resolve_note(target, path)
+                    resolved = self.resolve_note(target, path, any_kind=True)
                 except (OSError, ValueError):
                     continue
                 if resolved != path:

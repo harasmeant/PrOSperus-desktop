@@ -16,8 +16,9 @@ from .window_layouts import LayoutOptions, Rect, arrange
 DESKTOP_ID = 'org.prosperus.Desktop'
 HANDLE_ID = 'org.prosperus.Handle'
 SAVER_ID = 'org.prosperus.Salvapantallas'
+MIRROR_ID = 'at.yrlf.wl_mirror'  # wl-mirror del modo duplicar: siempre a pantalla completa
 # Ventanas del propio sistema: no se organizan, ni llevan asa, ni márgenes.
-SHELL_IDS = (DESKTOP_ID, HANDLE_ID, SAVER_ID)
+SHELL_IDS = (DESKTOP_ID, HANDLE_ID, SAVER_ID, MIRROR_ID)
 
 
 @dataclass(frozen=True)
