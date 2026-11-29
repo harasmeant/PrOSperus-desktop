@@ -61,5 +61,31 @@ class BwrapTest(unittest.TestCase):
         self.assertIn('/tmp/.X11-unix', self.argv(x11=True))
 
 
+class FlatpakTest(unittest.TestCase):
+    info = ('[Context]\nshared=network;ipc;\nfilesystems=xdg-download;/run/.kcm;xdg-run/speech:ro;host;~/Docs:ro;!xdg-music;\n'
+            '[Session Bus Policy]\nfilesystems=home\n')
+    override = '[Context]\nfilesystems=~/Docs;~/.local/share/prosperus/entrantes;xdg-config/gtk-3.0:ro;\n'
+
+    def test_granted_filesystems(self):
+        self.assertEqual(sandbox.granted_filesystems([self.info, self.override, '']),
+                         ['host', '~/Docs', '~/.local/share/prosperus/entrantes', 'xdg-config/gtk-3.0'])
+
+    def test_folder_permission(self):
+        perm = {'app': 'app.zen_browser.zen.desktop', 'raiz': '/home/u/Proyectos/Altair'}
+        argv = sandbox.flatpak_argv(perm, 'app.zen_browser.zen', ['/home/u/Proyectos/Altair/a.pdf'], ['host'], general=False)
+        for flag in ('--nofilesystem=host', '--filesystem=/home/u/Proyectos/Altair', '--unshare=network',
+                     '--no-talk-name=org.freedesktop.Flatpak', '--nodevice=all',
+                     '--env=HOME=/home/u/Proyectos/Altair/.prosperus/app.zen_browser.zen'):
+            self.assertIn(flag, argv)
+        self.assertEqual(argv[-2:], ['app.zen_browser.zen', '/home/u/Proyectos/Altair/a.pdf'])
+
+    def test_general_keeps_config_and_network(self):
+        perm = {'app': 'z.desktop', 'raiz': '/home/u/Proyectos', 'red': True, 'dispositivos': ['/dev/video0']}
+        argv = sandbox.flatpak_argv(perm, 'z', [], [], general=True)
+        self.assertNotIn('--unshare=network', argv)
+        self.assertIn('--device=all', argv)
+        self.assertFalse(any(a.startswith('--env=HOME') for a in argv))
+
+
 if __name__ == '__main__':
     unittest.main()

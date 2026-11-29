@@ -782,3 +782,14 @@ máximo rendimiento; 4) como referencia, una sesión GNOME para saber si es Sway
 - Dar permiso a mano mientras no haya asistente: `python3 -m prosperus.sandbox dar <app.desktop> <carpeta> [red]`.
 - `permission_for` y `expand_exec`: borrador de qwen2.5-coder:7b; no elegía la raíz más interior y la autocomprobación entró en bucle. Corregido. `bwrap_argv` y la integración, a mano. `tests/test_sandbox.py`.
 - Flatpak con permiso: aún da error a propósito (paso 3). Decidido con el usuario: el escritorio y Zen ven todo; al abrir un programa en otra carpeta se puede cerrar el de la anterior (una sola instancia); habrá programas sin sandbox para gestionar el sistema.
+
+## 2026-11-29 — Sandbox por carpeta, paso 2: Flatpak
+
+- Un Flatpak con permiso se lanza con `flatpak run` y los permisos de la carpeta (`flatpak_argv`): se quita lo que concede su manifiesto y los overrides (`flatpak info --show-permissions` + `flatpak override --show`, del sistema y del usuario), y `host` y `home`. Se da solo la raíz. Sin red, sin X11 y sin dispositivos salvo permiso (más la GPU).
+- D-Bus cortado: `org.freedesktop.Flatpak` (con `flatpak-spawn --host` se salía del sandbox; VSCodium lo tiene), `org.gtk.vfs.*`, `FileManager1` y `secrets`.
+- Fuera de la carpeta general, `$HOME` y `XDG_*_HOME` van a `<raíz>/.prosperus/<app>`: Zen guarda allí su perfil (`~/.zen`). En la carpeta general (Proyectos) se queda la configuración de siempre.
+- Probado con Zen y VSCodium (con raíz AltaIIID): solo ven AltaIIID, sin `/etc/shadow` ni `/run/host`, sin red, y `flatpak-spawn --host` falla. Lo que se escribe fuera de la raíz se queda en el tmpfs del sandbox y no llega al disco.
+- Límites de Flatpak: `--nofilesystem=~/…` no quita lo concedido por un override; hace falta la ruta completa (corregido). Siempre monta `~/.var/app/<id>`, la configuración general de la app. No da un dispositivo suelto: con alguno elegido se dan todos.
+- `xdg-download` (la carpeta de entrada) se deja, para que las descargas sigan llegando.
+- `granted_filesystems`: el borrador de qwen2.5-coder:7b no servía (leía la propia línea `[Context]` y `rstrip` quitaba letras sueltas); reescrita. 15 pruebas en `test_sandbox` y `test_applications`.
+- Zen sigue sin permiso registrado: funciona exactamente como antes. Al darle el permiso general habrá que darle también dispositivos (cámara para videollamadas).

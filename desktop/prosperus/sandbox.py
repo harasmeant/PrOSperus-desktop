@@ -109,6 +109,50 @@ def bwrap_argv(perm, command, folder, env, root_links=('bin', 'lib', 'lib64', 's
     return argv + ['--', *command]
 
 
+# Borrador de qwen2.5-coder:7b inservible (leía la línea [Context] y perdía el orden); reescrita.
+def granted_filesystems(texts):
+    """Carpetas de usuario o del sistema que un Flatpak tiene concedidas (manifiesto + overrides)."""
+    found = []
+    for text in texts:
+        section = None
+        for line in text.splitlines():
+            line = line.strip()
+            if line.startswith('['):
+                section = line
+            elif section == '[Context]' and line.startswith('filesystems='):
+                for item in line.removeprefix('filesystems=').split(';'):
+                    item = item.removesuffix(':ro').removesuffix(':rw').removesuffix(':create')
+                    if (item and not item.startswith('!') and item not in found
+                            and (item in ('host', 'host-os', 'host-etc', 'home') or item.startswith(('~', '/home/'))
+                                 or (item.startswith('xdg-') and item != 'xdg-download' and not item.startswith('xdg-run/')))):
+                        found.append(item)
+    return found
+
+
+# Nombres de D-Bus por los que un Flatpak sale del sandbox o llega a archivos de fuera.
+ESCAPES = ('org.freedesktop.Flatpak', 'org.gtk.vfs.*', 'org.freedesktop.FileManager1', 'org.freedesktop.secrets')
+
+
+def flatpak_argv(perm, flatpak_id, files, granted, general):
+    """flatpak run con los permisos de la carpeta: fuera lo concedido, dentro solo la raíz."""
+    # Con «~/…» Flatpak no quita lo concedido por un override; con la ruta completa, sí (probado).
+    argv = ['flatpak', 'run', *(f'--nofilesystem={os.path.expanduser(item)}' for item in granted),
+            '--nofilesystem=host', '--nofilesystem=home', f'--filesystem={perm["raiz"]}',
+            *(f'--no-talk-name={name}' for name in ESCAPES), '--nosocket=ssh-auth']
+    if not perm.get('red'):
+        argv.append('--unshare=network')
+    if not perm.get('x11'):
+        argv += ['--nosocket=x11', '--nosocket=fallback-x11']
+    # shortcut: Flatpak no da un dispositivo suelto; con alguno elegido se dan todos.
+    argv += ['--device=all'] if perm.get('dispositivos') else ['--nodevice=all', '--device=dri']
+    if not general:
+        # shortcut: Flatpak monta siempre ~/.var/app/<id> (la configuración general); la de la carpeta va por $HOME.
+        home = config_home(perm)
+        argv += [f'--env=HOME={home}', *(f'--env=XDG_{name}_HOME={home}/{sub}' for name, sub in
+                 (('CONFIG', '.config'), ('DATA', '.local/share'), ('CACHE', '.cache'), ('STATE', '.local/state')))]
+    return argv + [flatpak_id, *files]
+
+
 def grant(app_id, folder, red=False, path=PERMISOS):
     """Da (o sustituye) el permiso de app_id en folder."""
     folder = str(Path(folder).resolve())

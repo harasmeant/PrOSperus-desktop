@@ -53,11 +53,18 @@ def _start(app, paths, folder):
     perm = sandbox.permission_for(permisos, app.get_id(), Path(folder).resolve())
     if perm is None:
         raise ValueError(app.get_display_name() + ' no tiene permiso en esta carpeta.')
-    if isinstance(app, Gio.DesktopAppInfo) and app.get_string('X-Flatpak'):
-        raise ValueError('El sandbox por carpeta para Flatpak aún no está listo.')
     Path(sandbox.config_home(perm)).mkdir(parents=True, exist_ok=True)
-    argv = sandbox.bwrap_argv(perm, sandbox.expand_exec(app.get_commandline(), list(paths)),
-                              Path(folder).resolve(), os.environ)
+    flatpak_id = app.get_string('X-Flatpak') if isinstance(app, Gio.DesktopAppInfo) else None
+    if flatpak_id:
+        granted = sandbox.granted_filesystems(
+            [subprocess.run(argv, capture_output=True, text=True).stdout for argv in (
+                ['flatpak', 'info', '--show-permissions', flatpak_id],
+                ['flatpak', 'override', '--show', flatpak_id], ['flatpak', 'override', '--user', '--show', flatpak_id])])
+        general = Path(perm['raiz']) == Path.home() / 'Proyectos'
+        argv = sandbox.flatpak_argv(perm, flatpak_id, list(paths), granted, general)
+    else:
+        argv = sandbox.bwrap_argv(perm, sandbox.expand_exec(app.get_commandline(), list(paths)),
+                                  Path(folder).resolve(), os.environ)
     subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True)
     return True
