@@ -1,0 +1,134 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Sandbox por carpeta: cada programa con permiso ve solo su carpeta raíz y lo que hay debajo.
+
+Los permisos viven fuera de ~/Proyectos (permisos.json), donde ningún programa aislado llega,
+para que nadie pueda ampliarse el suyo. La configuración del programa va en <raíz>/.prosperus/<id>,
+que hace de $HOME dentro del sandbox. Uso a mano: «python3 -m prosperus.sandbox dar <app> <carpeta> [red]».
+"""
+import json
+import os
+import shlex
+import sys
+from pathlib import Path
+
+PERMISOS = Path.home() / '.local/share/prosperus/permisos.json'
+
+
+def load(path=PERMISOS):
+    try:
+        data = json.loads(Path(path).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+    return data if isinstance(data, list) else []
+
+
+def save(permisos, path=PERMISOS):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix('.tmp')
+    temp.write_text(json.dumps(permisos, ensure_ascii=False, indent=2), encoding='utf-8')
+    temp.replace(path)
+
+
+def _valid(perm):
+    return isinstance(perm, dict) and isinstance(perm.get('app'), str) and isinstance(perm.get('raiz'), str)
+
+
+def has_permissions(permisos, app_id):
+    """¿El programa tiene algún permiso? Sin ninguno se lanza como antes (transición)."""
+    return any(_valid(p) and p['app'] == app_id for p in permisos)
+
+
+# Borrador de qwen2.5-coder:7b; corregido para que gane la raíz más interior.
+def permission_for(permisos, app_id, folder):
+    """El permiso de app_id cuya raíz contiene folder; con varios, el de la raíz más interior."""
+    folder = Path(folder)
+    matches = [p for p in permisos if _valid(p) and p['app'] == app_id
+               and (Path(p['raiz']) == folder or Path(p['raiz']) in folder.parents)]
+    return max(matches, key=lambda p: len(Path(p['raiz']).parts), default=None)
+
+
+# Borrador de qwen2.5-coder:7b; simplificado.
+def expand_exec(command, files):
+    """Exec de un .desktop → argumentos, con %f/%F/%u/%U sustituidos por los archivos."""
+    args = []
+    for arg in shlex.split(command):
+        if arg in ('%f', '%u'):
+            args += files[:1]
+        elif arg in ('%F', '%U'):
+            args += files
+        elif arg not in ('%i', '%c', '%k'):
+            for code in ('%d', '%D', '%n', '%N', '%v', '%m'):
+                arg = arg.replace(code, '')
+            args.append(arg.replace('%%', '%'))
+    return args
+
+
+def config_home(perm):
+    return str(Path(perm['raiz']) / '.prosperus' / perm['app'].removesuffix('.desktop'))
+
+
+def bwrap_argv(perm, command, folder, env, root_links=('bin', 'lib', 'lib64', 'sbin')):
+    """Orden de bwrap: el sistema en solo lectura, la raíz con permiso y nada más de la carpeta personal."""
+    root, home = perm['raiz'], config_home(perm)
+    runtime = env.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')
+    argv = ['bwrap', '--die-with-parent', '--new-session', '--unshare-all']
+    if perm.get('red'):
+        argv += ['--share-net', '--ro-bind-try', '/run/systemd/resolve', '/run/systemd/resolve',
+                 '--ro-bind-try', '/run/NetworkManager', '/run/NetworkManager']
+    argv += ['--ro-bind', '/usr', '/usr', '--ro-bind', '/etc', '/etc']
+    for name in root_links:  # Debian: /bin, /lib… son enlaces a /usr
+        link = Path('/' + name)
+        if link.is_symlink():
+            argv += ['--symlink', os.readlink(link), '/' + name]
+        elif link.exists():
+            argv += ['--ro-bind', str(link), '/' + name]
+    argv += ['--proc', '/proc', '--dev', '/dev', '--dev-bind-try', '/dev/dri', '/dev/dri']
+    for name in ('block', 'bus', 'class', 'dev', 'devices'):  # la GPU (Mesa) mira aquí
+        argv += ['--ro-bind-try', f'/sys/{name}', f'/sys/{name}']
+    # /home y /run vacíos: ni los demás proyectos ni /run/media (USB) existen dentro.
+    argv += ['--tmpfs', '/tmp', '--tmpfs', '/home', '--dir', runtime, '--chmod', '0700', runtime]
+    wayland = env.get('WAYLAND_DISPLAY', 'wayland-0')
+    wayland = wayland if wayland.startswith('/') else f'{runtime}/{wayland}'
+    argv += ['--ro-bind', wayland, wayland]
+    for socket in ('pipewire-0', 'pulse/native'):
+        argv += ['--ro-bind-try', f'{runtime}/{socket}', f'{runtime}/{socket}']
+    # shortcut: sin X11 (Xwayland deja espiar las demás ventanas); añadir 'x11' al permiso si hace falta.
+    if perm.get('x11') and env.get('DISPLAY'):
+        argv += ['--ro-bind', '/tmp/.X11-unix', '/tmp/.X11-unix', '--setenv', 'DISPLAY', env['DISPLAY']]
+    else:
+        argv += ['--unsetenv', 'DISPLAY']
+    for device in perm.get('dispositivos') or []:
+        if isinstance(device, str) and device.startswith('/dev/') and '..' not in device:
+            argv += ['--dev-bind-try', device, device]
+    argv += ['--bind', root, root, '--setenv', 'HOME', home, '--chdir', str(folder),
+             # shortcut: sin bus de sesión aún (ni portales); el paso de D-Bus filtrado lo añadirá.
+             '--unsetenv', 'DBUS_SESSION_BUS_ADDRESS']
+    for name in ('XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME'):
+        argv += ['--unsetenv', name]  # que salgan de $HOME, es decir, de la carpeta
+    return argv + ['--', *command]
+
+
+def grant(app_id, folder, red=False, path=PERMISOS):
+    """Da (o sustituye) el permiso de app_id en folder."""
+    folder = str(Path(folder).resolve())
+    permisos = [p for p in load(path) if not (_valid(p) and p['app'] == app_id and p['raiz'] == folder)]
+    permisos.append({'app': app_id, 'raiz': folder, 'red': red, 'dispositivos': [], 'tipos': None})
+    save(permisos, path)
+
+
+def revoke(app_id, folder, path=PERMISOS):
+    folder = str(Path(folder).resolve())
+    save([p for p in load(path) if not (_valid(p) and p['app'] == app_id and p['raiz'] == folder)], path)
+
+
+if __name__ == '__main__':
+    match sys.argv[1:]:
+        case ['dar', app, folder, *rest]:
+            grant(app, folder, red=rest == ['red'])
+        case ['quitar', app, folder]:
+            revoke(app, folder)
+        case ['lista']:
+            print(json.dumps(load(), ensure_ascii=False, indent=2))
+        case _:
+            sys.exit('Uso: sandbox dar <app.desktop> <carpeta> [red] | quitar <app.desktop> <carpeta> | lista')

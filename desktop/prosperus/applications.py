@@ -2,7 +2,9 @@
 """Linux application catalogue and launching through the desktop's own API."""
 import json
 import os
+import subprocess
 import sys
+from pathlib import Path
 import gi
 
 gi.require_version('Gio', '2.0')
@@ -39,6 +41,28 @@ def _without_output(start):
             os.close(original)
 
 
+def _start(app, paths, folder):
+    """Arranca app; con permisos registrados, dentro del sandbox de la carpeta (sandbox.py)."""
+    try:
+        from . import sandbox
+    except ImportError:  # se ejecuta también como script suelto (launcher.py)
+        import sandbox
+    permisos = sandbox.load()
+    if not sandbox.has_permissions(permisos, app.get_id()):
+        return _without_output(lambda: app.launch([Gio.File.new_for_path(p) for p in paths], None))
+    perm = sandbox.permission_for(permisos, app.get_id(), Path(folder).resolve())
+    if perm is None:
+        raise ValueError(app.get_display_name() + ' no tiene permiso en esta carpeta.')
+    if isinstance(app, Gio.DesktopAppInfo) and app.get_string('X-Flatpak'):
+        raise ValueError('El sandbox por carpeta para Flatpak aún no está listo.')
+    Path(sandbox.config_home(perm)).mkdir(parents=True, exist_ok=True)
+    argv = sandbox.bwrap_argv(perm, sandbox.expand_exec(app.get_commandline(), list(paths)),
+                              Path(folder).resolve(), os.environ)
+    subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+    return True
+
+
 def _app_entry(app):
     return {'id': app.get_id(), 'name': app.get_display_name(),
             'icon': app.get_icon().to_string() if app.get_icon() else ''}
@@ -67,7 +91,7 @@ def open_file(path):
         raise ValueError('El archivo ya no existe.')
     content_type = Gio.content_type_guess(path, None)[0]
     default = Gio.AppInfo.get_default_for_type(content_type, False) if content_type else None
-    if default is None or not _without_output(lambda: default.launch([file], None)):
+    if default is None or not _start(default, [path], Path(path).parent):
         return apps_for(path)
     return {}
 
@@ -87,7 +111,7 @@ def open_with(desktop_id, path, remember=False):
                 app.set_as_default_for_type(content_type)
             except GLib.Error:
                 pass  # abrir es lo importante; recordar es un extra
-    if not _without_output(lambda: app.launch([file], None)):
+    if not _start(app, [path], Path(path).parent):
         raise RuntimeError('El sistema no ha podido iniciar ' + app.get_display_name() + '.')
 
 
@@ -97,7 +121,7 @@ def launch(desktop_id):
                 if app.get_id() == desktop_id and app.should_show()), None)
     if app is None:
         raise ValueError('La aplicación ya no está instalada o está oculta.')
-    if not _without_output(lambda: app.launch([], None)):
+    if not _start(app, [], os.getcwd()):  # el escritorio arranca este proceso en la carpeta que se ve
         raise RuntimeError('El sistema no ha podido iniciar la aplicación.')
 
 

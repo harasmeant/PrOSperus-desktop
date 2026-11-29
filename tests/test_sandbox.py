@@ -1,0 +1,65 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from prosperus import sandbox
+
+FREECAD = 'org.freecad.FreeCAD.desktop'
+
+
+class PermissionTest(unittest.TestCase):
+    permisos = [{'app': FREECAD, 'raiz': '/p'}, {'app': FREECAD, 'raiz': '/p/Altair'},
+                {'app': 'otra.desktop', 'raiz': '/p/Altair/Piezas'}, 'basura', {'app': FREECAD}]
+
+    def test_innermost_root_wins(self):
+        self.assertEqual(sandbox.permission_for(self.permisos, FREECAD, Path('/p/Altair/Piezas'))['raiz'], '/p/Altair')
+
+    def test_whole_components_only(self):
+        self.assertEqual(sandbox.permission_for(self.permisos, FREECAD, Path('/p/Altairx'))['raiz'], '/p')
+        self.assertIsNone(sandbox.permission_for(self.permisos, FREECAD, Path('/otro')))
+
+    def test_grant_and_revoke(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'permisos.json'
+            sandbox.grant(FREECAD, temp, red=True, path=path)
+            sandbox.grant(FREECAD, temp, path=path)  # sustituye, no duplica
+            self.assertEqual([p['red'] for p in sandbox.load(path)], [False])
+            sandbox.revoke(FREECAD, temp, path=path)
+            self.assertEqual(sandbox.load(path), [])
+
+
+class ExecTest(unittest.TestCase):
+    def test_field_codes(self):
+        self.assertEqual(sandbox.expand_exec('freecad %F', ['a', 'b']), ['freecad', 'a', 'b'])
+        self.assertEqual(sandbox.expand_exec('"/opt/My App/run" %u %i', []), ['/opt/My App/run'])
+        self.assertEqual(sandbox.expand_exec('app --rate=100%% %f', ['x']), ['app', '--rate=100%', 'x'])
+
+
+class BwrapTest(unittest.TestCase):
+    env = {'XDG_RUNTIME_DIR': '/run/user/1000', 'WAYLAND_DISPLAY': 'wayland-1', 'DISPLAY': ':0'}
+
+    def argv(self, **perm):
+        return sandbox.bwrap_argv({'app': FREECAD, 'raiz': '/home/u/Proyectos/Altair', **perm},
+                                  ['freecad'], Path('/home/u/Proyectos/Altair/Piezas'), self.env, root_links=())
+
+    def test_only_root_is_visible(self):
+        argv = self.argv()
+        self.assertIn('--unshare-all', argv)
+        self.assertNotIn('--share-net', argv)
+        self.assertEqual(argv[argv.index('--tmpfs', argv.index('/tmp')) + 1], '/home')
+        self.assertIn('/home/u/Proyectos/Altair', argv[argv.index('--bind') + 1])
+        self.assertEqual(argv[argv.index('HOME') + 1], '/home/u/Proyectos/Altair/.prosperus/org.freecad.FreeCAD')
+        self.assertEqual(argv[-2:], ['--', 'freecad'])
+
+    def test_network_x11_and_devices_only_when_granted(self):
+        argv = self.argv(red=True, dispositivos=['/dev/ttyACM0', '/etc/shadow', '/dev/../etc'])
+        self.assertIn('--share-net', argv)
+        self.assertIn('/dev/ttyACM0', argv)
+        self.assertNotIn('/etc/shadow', argv)
+        self.assertNotIn('/dev/../etc', argv)
+        self.assertNotIn('/tmp/.X11-unix', self.argv())
+        self.assertIn('/tmp/.X11-unix', self.argv(x11=True))
+
+
+if __name__ == '__main__':
+    unittest.main()
