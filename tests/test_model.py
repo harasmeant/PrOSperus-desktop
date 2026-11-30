@@ -310,6 +310,15 @@ class LinkLayoutTests(unittest.TestCase):
             for traits in (technical, organic, None):
                 branch(painter, QPointF(20, 100), QPointF(280, 100), 7, 2, QColor('white'), 1, 5, traits=traits)
             painter.end()
+            # Una rama muy curvada junto al borde de arriba no se sale (quedaría cortada en seco).
+            from PySide6.QtCore import QRectF
+            strip = QImage(300, 200, QImage.Format.Format_ARGB32); strip.fill(0)
+            painter = QPainter(strip)
+            for seed in (0, 1):
+                branch(painter, QPointF(20, 20), QPointF(280, 20), 2, 1, QColor('white'), seed, 0,
+                       traits={'curl': 1.6, 'magic': 1}, bounds=QRectF(0, 10, 300, 190))
+            painter.end()
+            self.assertFalse(any(strip.pixelColor(x, y).alpha() for x in range(300) for y in range(8)))
 
     def test_branch_style_saves_inherits_validates_and_resets(self):
         import tempfile

@@ -302,9 +302,10 @@ def bisect_index(lengths, position):
     return low
 
 
-def branch(painter, start, end, start_width, end_width, color, seed=0, sprigs=3, curl=.18, traits=None):
+def branch(painter, start, end, start_width, end_width, color, seed=0, sprigs=3, curl=.18, traits=None, bounds=None):
     """Rama procedural en un solo color. traits (del fondo) mezcla enredadera orgánica y
-    geométrico (straight, filigrana art déco), regula los brotes (detail) y añade setas y destellos (magic)."""
+    geométrico (straight, filigrana art déco), regula los brotes (detail) y añade setas y destellos (magic).
+    bounds (QRectF): la curva se dobla hacia el otro lado o se suaviza para no salirse y quedar cortada."""
     traits = traits or {}
     straight, detail, glow = traits.get('straight', 0), traits.get('detail', .4), traits.get('magic', 0)
     rng = random.Random(traits.get('seed', 0) * 7919 + seed)
@@ -328,18 +329,27 @@ def branch(painter, start, end, start_width, end_width, color, seed=0, sprigs=3,
         return result
     direction = end - start
     length = math.hypot(direction.x(), direction.y()) or 1
-    side = QPointF(-direction.y(), direction.x()) * (curl * (1 if seed % 2 else -1))
-    # Curva en S (orgánica) mezclada con un arco de compás (geométrico) según la rectitud.
-    curve = cubic_points(start, start + direction * .33 + side, start + direction * .66 - side, end)
-    bow = QPointF(-direction.y(), direction.x()) * (curl * .9)
-    arc = cubic_points(start, start + direction * .3 + bow, start + direction * .7 + bow, end)
-    points = [c * (1 - straight) + a * straight for c, a in zip(curve, arc)]
-    if glow:
-        # Latigazo art nouveau: la curva se tensa al principio y se enrosca cerca del final.
-        # Mismo sentido de giro en todas las ramas: las vecinas no se cruzan.
-        swirl = QPointF(-direction.y(), direction.x()) * curl
-        whip = cubic_points(start, start + direction * .2 + swirl * 1.3, start + direction * .85 - swirl * .7, end)
-        points = [p * (1 - glow) + w * glow for p, w in zip(points, whip)]
+
+    def shape(curl):
+        side = QPointF(-direction.y(), direction.x()) * (curl * (1 if seed % 2 else -1))
+        # Curva en S (orgánica) mezclada con un arco de compás (geométrico) según la rectitud.
+        curve = cubic_points(start, start + direction * .33 + side, start + direction * .66 - side, end)
+        bow = QPointF(-direction.y(), direction.x()) * (curl * .9)
+        arc = cubic_points(start, start + direction * .3 + bow, start + direction * .7 + bow, end)
+        points = [c * (1 - straight) + a * straight for c, a in zip(curve, arc)]
+        if glow:
+            # Latigazo art nouveau: la curva se tensa al principio y se enrosca cerca del final.
+            # Mismo sentido de giro en todas las ramas: las vecinas no se cruzan.
+            swirl = QPointF(-direction.y(), direction.x()) * curl
+            whip = cubic_points(start, start + direction * .2 + swirl * 1.3, start + direction * .85 - swirl * .7, end)
+            points = [p * (1 - glow) + w * glow for p, w in zip(points, whip)]
+        return points
+    points = shape(curl)
+    if bounds is not None:
+        for attempt in (-curl, curl * .5, -curl * .5, curl * .25, -curl * .25, 0):
+            if all(bounds.contains(p) for p in points):
+                break
+            points = shape(attempt)
     painter.setPen(Qt.PenStyle.NoPen)
     if gradient:
         fill = QLinearGradient(start, end)
