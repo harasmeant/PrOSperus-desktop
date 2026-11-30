@@ -14,11 +14,17 @@ truncate -s 0 "$work/root/etc/machine-id"
 ukify build --linux="$work/root/boot/vmlinuz-prosperus" \
     --initrd="$work/root/boot/initramfs-prosperus.img" \
     --cmdline='root=live:CDLABEL=PROSPERUS_LIVE rd.live.image rd.live.overlay.overlayfs=1 rw console=tty0 console=ttyS0,115200 selinux=0 systemd.show_status=1 modprobe.blacklist=nouveau rd.driver.blacklist=nouveau' \
-    --os-release="@$work/root/etc/os-release" --output="$work/BOOTX64.EFI"
+    --os-release="@$work/root/etc/os-release" --output="$work/prosperus-live.efi"
+# systemd-boot delante del UKI: muchos firmwares pasan opciones propias al arrancar
+# desde su menú, y el UKI las usaría en lugar de su línea (root=live:...), quedándose
+# en «gpt-auto-root». systemd-boot arranca el UKI sin opciones, así usa la suya.
+printf 'timeout 0\n' > "$work/loader.conf"
 truncate -s 128M "$work/tree/EFI/efiboot.img"
 mkfs.vfat -F 32 -n PROSPERUS "$work/tree/EFI/efiboot.img"
-mmd -i "$work/tree/EFI/efiboot.img" ::/EFI ::/EFI/BOOT
-mcopy -i "$work/tree/EFI/efiboot.img" "$work/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
+mmd -i "$work/tree/EFI/efiboot.img" ::/EFI ::/EFI/BOOT ::/EFI/Linux ::/loader
+mcopy -i "$work/tree/EFI/efiboot.img" /usr/lib/systemd/boot/efi/systemd-bootx64.efi ::/EFI/BOOT/BOOTX64.EFI
+mcopy -i "$work/tree/EFI/efiboot.img" "$work/prosperus-live.efi" ::/EFI/Linux/prosperus-live.efi
+mcopy -i "$work/tree/EFI/efiboot.img" "$work/loader.conf" ::/loader/loader.conf
 
 # Limit compression workers and buffers on hosts also running a Fedora VM.
 mksquashfs "$work/root" "$work/tree/LiveOS/squashfs.img" \
