@@ -14,7 +14,7 @@ RUN sed -i 's/^Components: main$/Components: main contrib non-free non-free-firm
     && sed -i 's/^# *\(es_ES.UTF-8 UTF-8\)/\1/; s/^# *\(en_US.UTF-8 UTF-8\)/\1/' /etc/locale.gen \
     && locale-gen
 # dracut antes que el núcleo: si no, apt elige initramfs-tools y no hay arranque Live.
-RUN apt-get install -y dracut dracut-live systemd systemd-sysv udev libpam-systemd \
+RUN apt-get update && apt-get install -y dracut dracut-live systemd systemd-sysv udev libpam-systemd \
     && apt-get install -y linux-image-amd64 \
     && apt-get install -y \
        sway swaybg xwayland greetd \
