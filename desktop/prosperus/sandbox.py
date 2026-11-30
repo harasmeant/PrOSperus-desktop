@@ -153,11 +153,11 @@ def flatpak_argv(perm, flatpak_id, files, granted, general):
     return argv + [flatpak_id, *files]
 
 
-def grant(app_id, folder, red=False, path=PERMISOS):
+def grant(app_id, folder, red=False, path=PERMISOS, dispositivos=()):
     """Da (o sustituye) el permiso de app_id en folder."""
     folder = str(Path(folder).resolve())
     permisos = [p for p in load(path) if not (_valid(p) and p['app'] == app_id and p['raiz'] == folder)]
-    permisos.append({'app': app_id, 'raiz': folder, 'red': red, 'dispositivos': [], 'tipos': None})
+    permisos.append({'app': app_id, 'raiz': folder, 'red': red, 'dispositivos': list(dispositivos), 'tipos': None})
     save(permisos, path)
 
 

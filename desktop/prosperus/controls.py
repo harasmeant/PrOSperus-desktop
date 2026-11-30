@@ -101,7 +101,8 @@ class ControlsDialog(QDialog):
         # Botones para abrir ajustes generales del sistema (accesibilidad y drivers).
         for title, action in [('Accesibilidad y botones…', shell.open_accessibility),
                               ('Hardware y drivers…', shell.open_hardware),
-                              ('Destinos de archivos…', self.open_destinations)]:
+                              ('Destinos de archivos…', self.open_destinations),
+                              ('Permisos de carpetas…', self.open_permissions)]:
             option = QPushButton(title); option.clicked.connect(action); layout.addWidget(option)
 
         # Crea filas de controles (volumen, reproducción, brillo) con botones habilitados/deshabilitados según disponibilidad.
@@ -135,6 +136,11 @@ class ControlsDialog(QDialog):
 
         # Botón para cerrar el diálogo.
         close = QPushButton('Cerrar'); close.clicked.connect(self.accept); layout.addWidget(close)
+
+    def open_permissions(self):
+        from .shell import show_dialog
+        from .sandbox_settings import PermissionsDialog
+        show_dialog(PermissionsDialog(self))
 
     def open_destinations(self):
         from .shell import show_dialog  # diferida: shell importa este módulo

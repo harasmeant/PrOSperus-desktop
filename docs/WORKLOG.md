@@ -793,3 +793,10 @@ máximo rendimiento; 4) como referencia, una sesión GNOME para saber si es Sway
 - `xdg-download` (la carpeta de entrada) se deja, para que las descargas sigan llegando.
 - `granted_filesystems`: el borrador de qwen2.5-coder:7b no servía (leía la propia línea `[Context]` y `rstrip` quitaba letras sueltas); reescrita. 15 pruebas en `test_sandbox` y `test_applications`.
 - Zen sigue sin permiso registrado: funciona exactamente como antes. Al darle el permiso general habrá que darle también dispositivos (cámara para videollamadas).
+
+## 2026-11-30 — Sandbox por carpeta, paso 3: ventana de permisos
+
+- `sandbox_settings.py`: «Controles del escritorio → Permisos de carpetas…». Tabla de permisos (programa, carpeta, Internet, cámara), dar carpeta con selector y quitar. Avisa de que un programa con algún permiso ya no abre nada fuera de sus carpetas.
+- Cámara: guarda los `/dev/video*` conectados en ese momento (con una cámara nueva hay que volver a dar el permiso). En Flatpak, cualquier dispositivo da todos (límite ya conocido).
+- `grant` acepta `dispositivos`. Prueba de la ventana en `test_sandbox`.
+- Sin hacer: tipos de archivo por permiso, X11 desde la ventana, y qué hacer con kitty y Claude Code.

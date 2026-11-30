@@ -24,6 +24,8 @@ class PermissionTest(unittest.TestCase):
             sandbox.grant(FREECAD, temp, red=True, path=path)
             sandbox.grant(FREECAD, temp, path=path)  # sustituye, no duplica
             self.assertEqual([p['red'] for p in sandbox.load(path)], [False])
+            sandbox.grant(FREECAD, temp, path=path, dispositivos=('/dev/video0',))
+            self.assertEqual(sandbox.load(path)[0]['dispositivos'], ['/dev/video0'])
             sandbox.revoke(FREECAD, temp, path=path)
             self.assertEqual(sandbox.load(path), [])
 
@@ -89,3 +91,22 @@ class FlatpakTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class DialogTest(unittest.TestCase):
+    def test_lists_and_removes(self):
+        from unittest import mock
+        from PySide6.QtWidgets import QApplication
+        from prosperus import sandbox_settings
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'permisos.json'
+            sandbox.grant(FREECAD, temp, red=True, path=path)
+            load, revoke = sandbox.load, sandbox.revoke
+            with mock.patch.object(sandbox, 'load', lambda p=path: load(p)), \
+                    mock.patch.object(sandbox, 'revoke', lambda a, f: revoke(a, f, path=path)):
+                dialog = sandbox_settings.PermissionsDialog(None)
+                self.assertEqual(dialog.table.topLevelItemCount(), 1)
+                self.assertEqual(dialog.table.topLevelItem(0).text(2), 'Sí')
+                dialog.table.setCurrentItem(dialog.table.topLevelItem(0)); dialog.remove()
+                self.assertEqual(dialog.table.topLevelItemCount(), 0)
