@@ -32,6 +32,7 @@ from .math_text import math_to_html
 from .theme_state import publish as publish_theme
 from .file_routing import project_root
 from .file_colors import color_for as file_color
+from .archives import archive_ext
 TINT_ALPHA = 38  # velo del color del tipo sobre el fondo de la tarjeta (0-255)
 from .branches import branch, flourish
 from .window_frame import attach_frame, paint_frame
@@ -1857,10 +1858,14 @@ class Desktop(QMainWindow):
             self.navigate(path)
         elif path.suffix.lower() == '.md':
             self.open_note(path)
+        elif archive_ext(path):
+            self.status.setText('Extrayendo ' + path.name + '…'); self.apps.run('extract', str(path))
         else:
             self.status.setText('Abriendo ' + path.name + '…'); self.apps.run('open', str(path))
 
     def apps_completed(self, action, data):
+        if action == 'extract':
+            self.status.setText(''); self.vault.forget_index(); self.navigate(Path(data['folder'])); return
         if action in ('open', 'choose') and isinstance(data, dict) and data.get('choose'):
             self.choose_app(data)
         elif action in ('open', 'open_with'):

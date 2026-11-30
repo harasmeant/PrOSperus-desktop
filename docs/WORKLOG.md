@@ -799,4 +799,11 @@ máximo rendimiento; 4) como referencia, una sesión GNOME para saber si es Sway
 - `sandbox_settings.py`: «Controles del escritorio → Permisos de carpetas…». Tabla de permisos (programa, carpeta, Internet, cámara), dar carpeta con selector y quitar. Avisa de que un programa con algún permiso ya no abre nada fuera de sus carpetas.
 - Cámara: guarda los `/dev/video*` conectados en ese momento (con una cámara nueva hay que volver a dar el permiso). En Flatpak, cualquier dispositivo da todos (límite ya conocido).
 - `grant` acepta `dispositivos`. Prueba de la ventana en `test_sandbox`.
-- Sin hacer: tipos de archivo por permiso, X11 desde la ventana, y qué hacer con kitty y Claude Code.
+- Sin hacer: tipos de archivo por permiso y X11 desde la ventana. Decidido: kitty (la consola) se queda sin sandbox.
+
+## 2026-11-30 — Comprimidos: doble clic extrae
+
+- `archives.py`: abrir un .zip/.tar/.tar.gz/.tgz/.tar.bz2/.tar.xz lo extrae en `<carpeta>/<nombre>/`, mete el comprimido dentro y el mapa entra en esa carpeta. Si ya existe, `Nombre (2)`. Si el comprimido trae una sola carpeta con su mismo nombre, no se repite.
+- Se extrae en una carpeta oculta y luego se renombra: si falla, no queda nada a medias. Rutas con «..» o absolutas se saltan (zip) o se rechazan (tar, filtro `data`).
+- Corre en el proceso de `applications.py` (acción `extract`): el escritorio no se congela con comprimidos grandes.
+- 7z y rar no (no vienen con Python): se abren como antes, preguntando programa. Sin límite de tamaño (bomba zip).
