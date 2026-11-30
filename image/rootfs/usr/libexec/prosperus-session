@@ -89,7 +89,14 @@ grep -q '^nvidia ' /proc/modules && flags=--unsupported-gpu
 # Sway sustituye a Cage: permite varias ventanas sobre el mapa de proyectos.
 run_sway() {
     echo "Gráficas para Sway: ${WLR_DRM_DEVICES:-automático} [$WLR_RENDERER] ($count de $expected); ${flags:-sin opciones}" | systemd-cat -t prosperus-diag
-    dbus-run-session -- systemd-cat --identifier=prosperus-session sway $flags --config /etc/sway/prosperus.conf
+    # Bus de systemd del usuario si existe: con uno privado, podman rootless y
+    # systemctl --user fallan ("sd-bus call: ... Input/output error").
+    bus=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus
+    if [ -S "$bus" ]; then
+        DBUS_SESSION_BUS_ADDRESS=unix:path=$bus systemd-cat --identifier=prosperus-session sway $flags --config /etc/sway/prosperus.conf
+    else
+        dbus-run-session -- systemd-cat --identifier=prosperus-session sway $flags --config /etc/sway/prosperus.conf
+    fi
 }
 case $WLR_DRM_DEVICES in *:*) ;; *) run_sway; exit ;; esac
 # Con varias gráficas la copia entre ellas puede fallar (amdgpu + NVIDIA 550: ninguna
