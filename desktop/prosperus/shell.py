@@ -31,6 +31,8 @@ from .code_blocks import separate_fences, style_code
 from .math_text import math_to_html
 from .theme_state import publish as publish_theme
 from .file_routing import project_root
+from .file_colors import color_for as file_color
+TINT_ALPHA = 38  # velo del color del tipo sobre el fondo de la tarjeta (0-255)
 from .branches import branch, flourish
 from .window_frame import attach_frame, paint_frame
 from . import branch_style
@@ -487,7 +489,12 @@ class MapNode(QPushButton):
             p.drawText(QRectF(36, 0, self.width() - 44, self.height()), Qt.AlignmentFlag.AlignVCenter, text)
             return
         kind = 'folder' if self.center or self.path.is_dir() else 'note'
-        draw_symbol(p, QRectF(self.width() / 2 - 10, 10, 20, 20), kind, colors.accent)
+        tint = None if self.center else file_color(self.path)
+        if tint:
+            veil = QColor(tint); veil.setAlpha(TINT_ALPHA)  # el fondo toma un poco del color de su tipo
+            outline = QColor(colors.accent) if selected or self.hasFocus() else QColor(tint)
+            p.setBrush(veil); p.setPen(QPen(outline, 2.5 if selected else 1.2)); p.drawRoundedRect(rect, 13, 13)
+        draw_symbol(p, QRectF(self.width() / 2 - 10, 10, 20, 20), kind, tint or colors.accent)
         p.setPen(QColor(colors.text))
         font_size = self.surface.shell.accessibility.font_size
         p.setFont(QFont('DejaVu Sans', font_size(13 if self.center else 10), QFont.Weight.Bold if self.center else QFont.Weight.Normal))
@@ -533,10 +540,14 @@ class LeafNode(QPushButton):
         p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         colors = self.surface.shell.colors
         fill = QColor(colors.hover if self.underMouse() else colors.card); fill.setAlpha(200)
-        p.setBrush(fill); p.setPen(QPen(QColor(colors.border), 1))
+        tint = file_color(self.path)  # tipo de archivo: icono y borde del color de su grupo
+        p.setBrush(fill); p.setPen(QPen(QColor(tint or colors.border), 1))
         p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), self.height() / 2, self.height() / 2)
+        if tint:
+            veil = QColor(tint); veil.setAlpha(TINT_ALPHA)
+            p.setBrush(veil); p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), self.height() / 2, self.height() / 2)
         if self.path is not None:
-            draw_symbol(p, QRectF(8, self.height() / 2 - 7, 14, 14), 'folder' if self.path.is_dir() else 'note', colors.accent)
+            draw_symbol(p, QRectF(8, self.height() / 2 - 7, 14, 14), 'folder' if self.path.is_dir() else 'note', tint or colors.accent)
         p.setPen(QColor(colors.text if self.path is not None else colors.muted))
         p.setFont(QFont('DejaVu Sans', self.surface.shell.accessibility.font_size(8)))
         left = 26 if self.path is not None else 10
@@ -857,6 +868,7 @@ class Surface(QWidget):
             hole = QPainterPath(); hole.addRoundedRect(QRectF(card.geometry()), 10, 10)
             visible = visible.subtracted(hole)
         p.setClipPath(visible)
+        inside = QRectF(self.rect()).adjusted(6, 6, -6, -6)  # las ramas no se salen del mapa (se verían cortadas)
 
         def faded(widget):
             # Mientras una tarjeta aparece con fundido, su rama la acompaña (no llega antes que ella).
@@ -864,11 +876,11 @@ class Surface(QWidget):
             return effect.opacity() if isinstance(effect, QGraphicsOpacityEffect) else 1.0
         for k, widget in enumerate(self.nodes):
             pearl.setAlpha(alpha(165 * faded(widget)))
-            branch(p, origin, QPointF(widget.geometry().center()), 7.5, 2.2, pearl, k, 5, traits=traits)
+            branch(p, origin, QPointF(widget.geometry().center()), 7.5, 2.2, pearl, k, 5, traits=traits, bounds=inside)
         for k, leaf in enumerate(self.leaves):
             if leaf.isVisible():
                 pearl.setAlpha(alpha(120 * faded(leaf)))
-                branch(p, QPointF(leaf.parent_node.geometry().center()), QPointF(leaf.geometry().center()), 2.4, .9, pearl, k, 1, .12, traits)
+                branch(p, QPointF(leaf.parent_node.geometry().center()), QPointF(leaf.geometry().center()), 2.4, .9, pearl, k, 1, .12, traits, inside)
         # Enlaces entre notas: zarcillo fino entre vecinos, más grueso cuanto más enlazadas.
         node_index = {n: i for i, n in enumerate(self.nodes)}
         for k, (wa, wb) in enumerate(getattr(self, 'link_pairs', [])):
@@ -879,7 +891,7 @@ class Surface(QWidget):
                 i, j = node_index[wa], node_index[wb]
                 width = 1.6 + .7 * min(self.link_weights.get((min(i, j), max(i, j)), 1), 5)
             pearl.setAlpha(alpha(140 * min(faded(wa), faded(wb))))
-            branch(p, QPointF(wa.geometry().center()), QPointF(wb.geometry().center()), width, width * .6, pearl, k, 2, .25, traits)
+            branch(p, QPointF(wa.geometry().center()), QPointF(wb.geometry().center()), width, width * .6, pearl, k, 2, .25, traits, inside)
 
     # Mover foco al siguiente nodo en dirección dada
     def focus_direction(self, path, direction):

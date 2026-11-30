@@ -1,0 +1,25 @@
+{
+  "_ayuda": "Color de cada tipo de archivo en el mapa (icono y borde). Para añadir un formato, ponlo en la lista de su grupo o crea un grupo nuevo. Los tipos que suelen ser exportación unos de otros llevan colores muy distintos. Tus cambios van en ~/.config/prosperus/colores-archivos.json (mismo formato; gana sobre este).",
+  "grupos": [
+    {"nombre": "Notas", "color": "#F2F2F2", "extensiones": [".md"]},
+    {"nombre": "Texto plano", "color": "#B8BCC6", "extensiones": [".txt", ".rtf"]},
+    {"nombre": "PDF", "color": "#E5484D", "extensiones": [".pdf"]},
+    {"nombre": "Texto con formato", "color": "#3E8EF7", "extensiones": [".doc", ".docx", ".odt"]},
+    {"nombre": "Hojas de cálculo", "color": "#30A46C", "extensiones": [".xls", ".xlsx", ".ods", ".csv"]},
+    {"nombre": "Presentaciones", "color": "#FFB224", "extensiones": [".ppt", ".pptx", ".odp"]},
+    {"nombre": "Vectores", "color": "#8B8D98", "extensiones": [".svg", ".ai", ".eps"]},
+    {"nombre": "Imágenes", "color": "#12C2B0", "extensiones": [".png", ".jpg", ".jpeg", ".webp", ".avif", ".gif"]},
+    {"nombre": "Imagen con capas", "color": "#B266FF", "extensiones": [".xcf", ".psd", ".kra"]},
+    {"nombre": "Blender", "color": "#FF7A1A", "extensiones": [".blend"]},
+    {"nombre": "FreeCAD", "color": "#3E8EF7", "extensiones": [".fcstd"]},
+    {"nombre": "CAD de intercambio", "color": "#FFE14D", "extensiones": [".step", ".stp", ".iges", ".igs"]},
+    {"nombre": "Mallas", "color": "#7EDB3B", "extensiones": [".stl", ".obj", ".ply", ".glb", ".gltf"]},
+    {"nombre": "Proyecto de laminador", "color": "#E54FB4", "extensiones": [".3mf"]},
+    {"nombre": "G-code", "color": "#B8BCC6", "extensiones": [".gcode", ".bgcode"]},
+    {"nombre": "Vídeo", "color": "#9D6BFF", "extensiones": [".mp4", ".mkv", ".webm", ".mov"]},
+    {"nombre": "Audio", "color": "#E54FB4", "extensiones": [".mp3", ".ogg", ".flac", ".wav"]},
+    {"nombre": "Comprimidos", "color": "#C69A6D", "extensiones": [".zip", ".7z", ".tar", ".gz"]},
+    {"nombre": "Código", "color": "#6FD3FF", "extensiones": [".py", ".sh", ".js", ".html", ".css", ".json"]}
+  ],
+  "resto": "#6B6E78"
+}
