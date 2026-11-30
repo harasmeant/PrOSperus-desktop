@@ -43,7 +43,8 @@ class ExtractTest(unittest.TestCase):
             temp = Path(temp)
             with zipfile.ZipFile(temp / 'bomba.zip', 'w', zipfile.ZIP_DEFLATED) as z:
                 z.writestr('ceros.bin', bytes(200_000_000))  # 200 MB de ceros → ~200 KB
-            with self.assertRaisesRegex(ValueError, 'bomba'):
+            self.assertIn('bomba', archives.inspect(temp / 'bomba.zip')['warning'])
+            with self.assertRaisesRegex(ValueError, 'bomba'):  # sin confirmar no se escribe nada
                 archives.extract(temp / 'bomba.zip')
             self.assertEqual([p.name for p in temp.iterdir()], ['bomba.zip'])
 
@@ -54,7 +55,8 @@ class ExtractTest(unittest.TestCase):
                 z.writestr('a.txt', 'hola')
             with self.assertRaisesRegex(ValueError, 'no cabe'):
                 archives.check(temp / 'a.zip', '.zip', free=archives.MARGIN)
-            archives.check(temp / 'a.zip', '.zip', free=archives.MARGIN + 10)
+            self.assertIsNone(archives.check(temp / 'a.zip', '.zip', free=archives.MARGIN + 10))
+            self.assertIsNone(archives.inspect(temp / 'a.zip')['warning'])  # normal: no pregunta
 
     def test_only_known_formats(self):
         self.assertEqual(archives.archive_ext('a.TAR.GZ'), '.tar.gz')

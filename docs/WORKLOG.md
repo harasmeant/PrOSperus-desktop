@@ -807,4 +807,4 @@ máximo rendimiento; 4) como referencia, una sesión GNOME para saber si es Sway
 - Se extrae en una carpeta oculta y luego se renombra: si falla, no queda nada a medias. Rutas con «..» o absolutas se saltan (zip) o se rechazan (tar, filtro `data`).
 - Corre en el proceso de `applications.py` (acción `extract`): el escritorio no se congela con comprimidos grandes.
 - 7z y rar no (no vienen con Python): se abren como antes, preguntando programa.
-- Bomba zip: antes de extraer se lee el índice (en zip es un tope fiable: zipfile no escribe más de lo declarado). Se rechaza si no cabe dejando 1 GiB libre, si pasa de 100 MB con proporción mayor de 200:1, o si tiene más de 100 000 archivos.
+- Bomba zip: antes de extraer se lee el índice (en zip es un tope fiable: zipfile no escribe más de lo declarado). Si no cabe dejando 1 GiB libre, se rechaza. Si ocupa más de 1 GB, pasa de 100 MB con proporción mayor de 200:1 o tiene más de 100 000 archivos, pregunta («Al descomprimir ocupará…, ¿continuar?»; acciones `inspect` y `extract … confirmado`). Los normales se extraen sin preguntar.

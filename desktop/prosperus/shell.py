@@ -1859,11 +1859,19 @@ class Desktop(QMainWindow):
         elif path.suffix.lower() == '.md':
             self.open_note(path)
         elif archive_ext(path):
-            self.status.setText('Extrayendo ' + path.name + '…'); self.apps.run('extract', str(path))
+            self.status.setText('Revisando ' + path.name + '…'); self.apps.run('inspect', str(path))
         else:
             self.status.setText('Abriendo ' + path.name + '…'); self.apps.run('open', str(path))
 
     def apps_completed(self, action, data):
+        if action == 'inspect':
+            path = Path(data['path'])
+            if data.get('warning'):
+                answer = QMessageBox.question(self, 'Descomprimir', data['warning'] + '\n\n¿Quieres continuar?')
+                if answer != QMessageBox.StandardButton.Yes:
+                    self.status.setText(''); return
+            self.status.setText('Extrayendo ' + path.name + '…')
+            self.apps.run('extract', str(path), 'confirmado' if data.get('warning') else None); return
         if action == 'extract':
             self.status.setText(''); self.vault.forget_index(); self.navigate(Path(data['folder'])); return
         if action in ('open', 'choose') and isinstance(data, dict) and data.get('choose'):

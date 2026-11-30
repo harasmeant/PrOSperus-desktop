@@ -144,12 +144,14 @@ if __name__ == '__main__':
             print(json.dumps(open_file(sys.argv[2]), ensure_ascii=False))
         elif len(sys.argv) == 3 and sys.argv[1] == 'choose':
             print(json.dumps(apps_for(sys.argv[2]), ensure_ascii=False))
-        elif len(sys.argv) == 3 and sys.argv[1] == 'extract':
+        elif len(sys.argv) in (3, 4) and sys.argv[1] in ('inspect', 'extract'):
             try:
                 from . import archives
             except ImportError:
                 import archives
-            print(json.dumps({'folder': str(archives.extract(sys.argv[2]))}, ensure_ascii=False))
+            result = (archives.inspect(sys.argv[2]) if sys.argv[1] == 'inspect' else
+                      {'folder': str(archives.extract(sys.argv[2], sys.argv[3:] == ['confirmado']))})
+            print(json.dumps(result, ensure_ascii=False))
         elif len(sys.argv) in (4, 5) and sys.argv[1] == 'open_with':
             open_with(sys.argv[2], sys.argv[3], sys.argv[4:] == ['remember'])
             print('{}')

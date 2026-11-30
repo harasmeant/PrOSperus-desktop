@@ -25,6 +25,15 @@ MAX_RATIO = 200       # un comprimido normal no pasa de ~20:1; una bomba zip, mi
 MAX_ENTRIES = 100_000
 
 
+def inspect(path):
+    """Para preguntar antes de extraer: {'warning': texto o None}. Error si no se puede extraer."""
+    path = Path(path)
+    ext = archive_ext(path)
+    if ext is None or not path.is_file():
+        raise ValueError(path.name + ' no es un comprimido que se pueda extraer.')
+    return {'path': str(path), 'warning': check(path, ext)}
+
+
 def unpacked_size(path, ext):
     """(bytes descomprimidos, número de archivos) leídos del índice, sin extraer nada.
     En zip es un tope fiable: zipfile no escribe más de lo declarado y comprueba el CRC."""
@@ -37,21 +46,34 @@ def unpacked_size(path, ext):
         return sum(m.size for m in files), len(files)
 
 
+ASK_ABOVE = 1e9       # por encima de 1 GB se pregunta siempre
+
+
+def human(size):
+    return f'{size / 1e9:.1f} GB' if size >= 1e9 else f'{size / 1e6:.1f} MB'
+
+
 def check(path, ext, free=None):
-    """Rechaza bombas zip antes de escribir nada: cabe en el disco, proporción y número de archivos."""
+    """Antes de escribir nada. Error si no cabe en el disco; aviso (para preguntar) si es enorme,
+    parece una bomba zip o trae demasiados archivos; None si es normal."""
     size, count = unpacked_size(path, ext)
     free = shutil.disk_usage(path.parent).free if free is None else free
+    packed = path.stat().st_size
     if size > free - MARGIN:
-        raise ValueError(f'{path.name} ocuparía {size / 1e9:.1f} GB y no cabe en el disco '
-                         f'(quedan {free / 1e9:.1f} GB libres).')
-    if size > 100e6 and size > MAX_RATIO * max(path.stat().st_size, 1):
-        raise ValueError(f'{path.name} parece una bomba zip: pesa {path.stat().st_size / 1e6:.1f} MB '
-                         f'y se convertiría en {size / 1e9:.1f} GB. No se extrae.')
+        raise ValueError(f'{path.name} ocuparía {human(size)} y no cabe en el disco '
+                         f'(quedan {human(free)} libres).')
+    summary = (f'Al descomprimir «{path.name}» ocupará {human(size)} '
+               f'({count} {"archivo" if count == 1 else "archivos"}); comprimido pesa {human(packed)}.')
+    if size > 100e6 and size > MAX_RATIO * max(packed, 1):
+        return summary + ' Se multiplica por más de 200: puede ser una bomba zip.'
     if count > MAX_ENTRIES:
-        raise ValueError(f'{path.name} tiene {count} archivos; demasiados para extraerlo desde el escritorio.')
+        return summary + ' Son muchísimos archivos.'
+    if size > ASK_ABOVE:
+        return summary
+    return None
 
 
-def extract(path):
+def extract(path, confirmed=False):
     """Extrae path en <carpeta>/<nombre sin extensión>/ y mete el comprimido ahí. Devuelve la carpeta.
     Se extrae primero en una carpeta oculta: si falla, no queda nada a medias y el comprimido sigue donde estaba."""
     path = Path(path)
@@ -59,7 +81,9 @@ def extract(path):
     if ext is None or not path.is_file():
         raise ValueError(path.name + ' no es un comprimido que se pueda extraer.')
     stem = path.name[:-len(ext)] or 'Comprimido'
-    check(path, ext)
+    warning = check(path, ext)
+    if warning and not confirmed:
+        raise ValueError(warning)
     temp = Path(tempfile.mkdtemp(prefix='.' + stem + '.extrayendo-', dir=path.parent))
     try:
         # zip ya salta rutas absolutas y con «..»; tar necesita el filtro 'data' para lo mismo.
