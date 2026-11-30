@@ -2,7 +2,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 
 Instalar PrOSperus (ISO Debian 13) junto a Windows en un portátil gestionado.
-Detalles del instalador en [DUAL-BOOT.md](DUAL-BOOT.md). Probado en QEMU y en
+Detalles del instalador en [DUAL-BOOT.md](DUAL-BOOT.md). Probado en QEMU con un disco que imita
+Windows (`scripts/test-install-windows.sh`) y en
 un portátil con Bazzite; **no probado todavía junto a Windows**.
 
 > **Aviso de seguridad:** el núcleo de PrOSperus está fijado y no recibe parches;
@@ -27,7 +28,7 @@ un portátil con Bazzite; **no probado todavía junto a Windows**.
 | Firmware | UEFI, disco GPT, una sola ESP en el disco |
 | Secure Boot | **Desactivado** (ni la ISO ni el UKI están firmados) |
 | Espacio | ≥ 30 GiB sin asignar (recomendado 100 GiB o más) |
-| ESP | **≥ 53 MiB libres**. La ESP por defecto de Windows (100 MiB) suele no tenerlos |
+| ESP | **≥ 50 MiB libres** (imagen de arranque de 46 MiB + margen). Una ESP de Windows de 100 MiB suele tener ~65 libres. `--simular` lo comprueba |
 | Medio | USB de ≥ 8 GB grabado con `scripts/write-usb.sh` (lo borra entero) |
 
 ## Pasos
@@ -47,7 +48,7 @@ un portátil con Bazzite; **no probado todavía junto a Windows**.
    fsutil volume diskfree S:
    mountvol S: /d
    ```
-   Si tiene menos de 53 MiB libres, ver «ESP pequeña» más abajo.
+   Si tiene menos de 50 MiB libres, ver «ESP pequeña» más abajo.
 5. **Encoger C:** desde Administración de discos (`diskmgmt.msc`) → *Reducir volumen*.
    Dejar el hueco **sin asignar**: no crear partición ni formatear.
 
@@ -72,7 +73,7 @@ un portátil con Bazzite; **no probado todavía junto a Windows**.
 
 ## ESP pequeña
 
-El instalador se detiene sin escribir nada si no cabe. Opciones, de menos a más invasiva:
+El instalador (también con `--simular`) se detiene sin escribir nada en el disco si no cabe. Opciones, de menos a más invasiva:
 
 - Liberar espacio en la ESP (fuentes o idiomas de `EFI\Microsoft\Boot\Fonts`, restos
   de otros sistemas). **No** borrar `bootmgfw.efi`, `BCD` ni `EFI\Boot`.

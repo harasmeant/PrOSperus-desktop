@@ -84,6 +84,59 @@ else
 fi
 [ "$size_gib" -ge "$min_gib" ] || die "hacen falta al menos $min_gib GiB libres (hay $avail_gib GiB)."
 
+mkdir -p "$work"
+target=$work/root espmnt=$work/esp build=$work/uki
+cleanup() {
+    for m in "$build/root" "$target/dev" "$target/proc" "$target/sys" "$target" "$espmnt"; do
+        mountpoint -q "$m" && umount -R -l "$m"
+    done
+    return 0
+}
+trap cleanup EXIT
+
+# Imagen de arranque única (UKI), ANTES de tocar el disco: así se sabe si cabe en la
+# partición EFI (la de Windows suele tener 100 MiB) sin dejar nada a medias.
+# Se genera sobre una capa temporal de la imagen, que es lo que se copiará al disco.
+say 'Preparando la imagen de arranque (un minuto)...'
+uuid=$(cat /proc/sys/kernel/random/uuid)
+mkdir -p "$build/up" "$build/wk" "$build/root"
+mount -t overlay overlay -o "lowerdir=$src,upperdir=$build/up,workdir=$build/wk" "$build/root"
+# rslave: desmontarlos después no debe propagarse a /dev, /proc y /sys de la Live.
+for m in dev proc sys; do mount --rbind "/$m" "$build/root/$m"; mount --make-rslave "$build/root/$m"; done
+kernel_version=$(ls "$src/usr/lib/modules" | sort -V | tail -1)
+# Sin hwdb (13 MB, no hace falta para arrancar) ni el microcódigo de todas las Intel (22 MB):
+# solo va el de esta CPU, más abajo.
+chroot "$build/root" dracut --force --no-hostonly --no-hostonly-cmdline --no-early-microcode \
+    --omit 'dmsquash-live prosperus-persist hwdb' \
+    --add-drivers 'nvme ahci sd_mod ext4 virtio_pci virtio_blk virtio_gpu' \
+    /tmp/initramfs-prosperus.img "$kernel_version" > "$work/dracut-disco.log" 2>&1 \
+    || die "dracut ha fallado; mira $work/dracut-disco.log. No se ha escrito nada en el disco."
+cp "$build/root/tmp/initramfs-prosperus.img" "$work/initramfs-prosperus.img"
+umount -R -l "$build/root"
+initrds=(--initrd="$work/initramfs-prosperus.img")
+# Microcódigo de la CPU de este equipo (la Live corre en él). Si el disco acaba en otro
+# equipo, arranca igual, solo que sin esa actualización temprana.
+read -r f m st < <(awk -F': *' '/^cpu family/ {f = $2} /^model\t/ {m = $2} /^stepping/ {print f, m, $2; exit}' /proc/cpuinfo) || true
+ucode=$src/usr/lib/firmware/intel-ucode/$(printf '%02x-%02x-%02x' "$f" "$m" "$st")
+if grep -q GenuineIntel /proc/cpuinfo && [ -f "$ucode" ]; then
+    mkdir -p "$work/ucode/kernel/x86/microcode"
+    cp "$ucode" "$work/ucode/kernel/x86/microcode/GenuineIntel.bin"
+    (cd "$work/ucode" && find . | cpio -o -H newc --quiet) > "$work/ucode.cpio"
+    initrds=(--initrd="$work/ucode.cpio" "${initrds[@]}")
+    say "Microcódigo de la CPU incluido (${ucode##*/})."
+fi
+ukify build --linux="$src/boot/vmlinuz-prosperus" "${initrds[@]}" \
+    --cmdline="root=UUID=$uuid rw quiet loglevel=3 console=tty0 console=ttyS0,115200 modprobe.blacklist=nouveau rd.driver.blacklist=nouveau" \
+    --os-release="@$src/etc/os-release" --output="$work/prosperus.efi" >/dev/null
+need=$(( $(stat -c %s "$work/prosperus.efi") / 1024 + 4096 ))
+mkdir -p "$espmnt"
+mount -o ro "$esp" "$espmnt" || die "no se puede leer la partición EFI ($esp)."
+esp_free=$(df -Pk "$espmnt" | awk 'NR == 2 {print $4}')
+umount "$espmnt"
+[ "$esp_free" -ge "$need" ] \
+    || die "la partición EFI ($esp) tiene $((esp_free / 1024)) MiB libres y PrOSperus necesita $((need / 1024)) MiB. No se ha escrito nada en el disco."
+say "La imagen de arranque ocupa $((need / 1024 - 4)) MiB y cabe en $esp ($((esp_free / 1024)) MiB libres)."
+
 echo
 echo "Disco: $disk ($(lsblk -dno SIZE,MODEL "$disk" | xargs))"
 lsblk -po NAME,SIZE,FSTYPE,LABEL,PARTLABEL "$disk"
@@ -111,16 +164,6 @@ else
     done
 fi
 
-mkdir -p "$work"
-target=$work/root espmnt=$work/esp
-cleanup() {
-    for m in "$target/dev" "$target/proc" "$target/sys" "$target" "$espmnt"; do
-        mountpoint -q "$m" && umount -R -l "$m"
-    done
-    return 0
-}
-trap cleanup EXIT
-
 # 1. Partición nueva, y comprobación de que las existentes siguen iguales.
 before=$work/tabla-antes.sfdisk
 sfdisk --dump "$disk" > "$before"
@@ -141,9 +184,8 @@ for _ in $(seq 20); do [ -b "$part" ] && break; sleep 0.5; partx --update "$disk
 say "Partición nueva: $part"
 
 # 2. Sistema de archivos y copia de la imagen (sin los cambios de la sesión Live).
-mkfs.ext4 -q -F -L PROSPERUS_ROOT "$part"
-uuid=$(blkid -s UUID -o value "$part")
-mkdir -p "$target" "$espmnt"
+mkfs.ext4 -q -F -L PROSPERUS_ROOT -U "$uuid" "$part"
+mkdir -p "$target"
 mount "$part" "$target"
 say 'Copiando el sistema (unos minutos)...'
 cp -a "$src/." "$target/"
@@ -166,28 +208,11 @@ date -u +%Y-%m-%dT%H:%M:%SZ > "$target/usr/share/prosperus/instalado"
 mkdir -p "$target/etc/systemd/journald.conf.d" "$target/var/log/journal"
 printf '[Journal]\nStorage=persistent\n' > "$target/etc/systemd/journald.conf.d/zz-prosperus-disco.conf"
 
-# Initramfs para arrancar desde disco (el de la imagen es el del Live).
-# rslave: desmontarlos después no debe propagarse a /dev, /proc y /sys de la Live.
-for m in dev proc sys; do
-    mkdir -p "$target/$m"; mount --rbind "/$m" "$target/$m"; mount --make-rslave "$target/$m"
-done
-kernel_version=$(ls "$target/usr/lib/modules" | sort -V | tail -1)
-chroot "$target" dracut --force --no-hostonly --no-hostonly-cmdline \
-    --omit 'dmsquash-live prosperus-persist' \
-    --add-drivers 'nvme ahci sd_mod ext4 virtio_pci virtio_blk virtio_gpu' \
-    /boot/initramfs-prosperus.img "$kernel_version" > "$target/usr/share/prosperus/dracut-disco.log" 2>&1 \
-    || die "dracut ha fallado; mira $target/usr/share/prosperus/dracut-disco.log"
-umount -R -l "$target/dev" "$target/proc" "$target/sys"
+cp "$work/initramfs-prosperus.img" "$target/boot/initramfs-prosperus.img"
+cp "$work/dracut-disco.log" "$target/usr/share/prosperus/dracut-disco.log"
 
-# 3. Imagen de arranque única (UKI) en la partición EFI existente.
-ukify build --linux="$target/boot/vmlinuz-prosperus" \
-    --initrd="$target/boot/initramfs-prosperus.img" \
-    --cmdline="root=UUID=$uuid rw quiet loglevel=3 console=tty0 console=ttyS0,115200 modprobe.blacklist=nouveau rd.driver.blacklist=nouveau" \
-    --os-release="@$target/etc/os-release" --output="$work/prosperus.efi" >/dev/null
+# 3. Imagen de arranque en la partición EFI existente (ya se comprobó que cabe).
 mount "$esp" "$espmnt"
-need=$(( $(stat -c %s "$work/prosperus.efi") / 1024 + 4096 ))
-[ "$(df -Pk "$espmnt" | awk 'NR == 2 {print $4}')" -ge "$need" ] \
-    || die "no cabe en la partición EFI ($esp); necesito $((need / 1024)) MiB libres."
 mkdir -p "$espmnt/EFI/prosperus"
 cp "$work/prosperus.efi" "$espmnt/EFI/prosperus/prosperus.efi.nuevo"
 mv "$espmnt/EFI/prosperus/prosperus.efi.nuevo" "$espmnt/EFI/prosperus/prosperus.efi"
