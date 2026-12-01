@@ -39,13 +39,36 @@ def has_permissions(permisos, app_id):
     return any(_valid(p) and p['app'] == app_id for p in permisos)
 
 
+AUTO = 'auto'  # raíz «automática»: el proyecto donde se abre (visores de PDF, imágenes...)
+
+
+# Borrador de qwen2.5-coder:3b; no servía (no miraba si folder está dentro de projects), reescrita.
+def auto_root(folder, projects, home, permisos_file=PERMISOS):
+    """Raíz de un programa automático abierto desde folder: su proyecto, o la propia carpeta si
+    está fuera de Proyectos. None si vería demasiado (Proyectos, la carpeta personal o más arriba)
+    o el archivo de permisos (podría ampliarse el suyo)."""
+    if projects in folder.parents:
+        return projects / folder.relative_to(projects).parts[0]
+    if folder in (projects, home) or folder in home.parents or folder in Path(permisos_file).parents:
+        return None
+    return folder
+
+
 # Borrador de qwen2.5-coder:7b; corregido para que gane la raíz más interior.
-def permission_for(permisos, app_id, folder):
-    """El permiso de app_id cuya raíz contiene folder; con varios, el de la raíz más interior."""
+def permission_for(permisos, app_id, folder, projects=None, home=None):
+    """El permiso de app_id cuya raíz contiene folder; con varios, el de la raíz más interior.
+    Si no hay ninguno pero el programa es automático, el de su proyecto (ver auto_root)."""
     folder = Path(folder)
-    matches = [p for p in permisos if _valid(p) and p['app'] == app_id
+    mine = [p for p in permisos if _valid(p) and p['app'] == app_id]
+    matches = [p for p in mine if p['raiz'] != AUTO
                and (Path(p['raiz']) == folder or Path(p['raiz']) in folder.parents)]
-    return max(matches, key=lambda p: len(Path(p['raiz']).parts), default=None)
+    best = max(matches, key=lambda p: len(Path(p['raiz']).parts), default=None)
+    auto = next((p for p in mine if p['raiz'] == AUTO), None)
+    if best or not auto:
+        return best
+    home = home or Path.home()
+    root = auto_root(folder, projects or home / 'Proyectos', home)
+    return {**auto, 'raiz': str(root)} if root else None
 
 
 # Borrador de qwen2.5-coder:7b; simplificado.
@@ -154,15 +177,15 @@ def flatpak_argv(perm, flatpak_id, files, granted, general):
 
 
 def grant(app_id, folder, red=False, path=PERMISOS, dispositivos=()):
-    """Da (o sustituye) el permiso de app_id en folder."""
-    folder = str(Path(folder).resolve())
+    """Da (o sustituye) el permiso de app_id en folder (o AUTO: el proyecto donde se abra)."""
+    folder = folder if folder == AUTO else str(Path(folder).resolve())
     permisos = [p for p in load(path) if not (_valid(p) and p['app'] == app_id and p['raiz'] == folder)]
     permisos.append({'app': app_id, 'raiz': folder, 'red': red, 'dispositivos': list(dispositivos), 'tipos': None})
     save(permisos, path)
 
 
 def revoke(app_id, folder, path=PERMISOS):
-    folder = str(Path(folder).resolve())
+    folder = folder if folder == AUTO else str(Path(folder).resolve())
     save([p for p in load(path) if not (_valid(p) and p['app'] == app_id and p['raiz'] == folder)], path)
 
 
@@ -175,4 +198,4 @@ if __name__ == '__main__':
         case ['lista']:
             print(json.dumps(load(), ensure_ascii=False, indent=2))
         case _:
-            sys.exit('Uso: sandbox dar <app.desktop> <carpeta> [red] | quitar <app.desktop> <carpeta> | lista')
+            sys.exit('Uso: sandbox dar <app.desktop> <carpeta|auto> [red] | quitar <app.desktop> <carpeta|auto> | lista')

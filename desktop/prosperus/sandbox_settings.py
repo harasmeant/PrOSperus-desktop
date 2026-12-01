@@ -39,6 +39,8 @@ class PermissionsDialog(QDialog):
         self.net = QCheckBox('Internet'); add.addWidget(self.net)
         self.cam = QCheckBox('Cámara'); add.addWidget(self.cam)
         give = QPushButton('Dar carpeta…'); give.clicked.connect(self.give); add.addWidget(give)
+        auto = QPushButton('Automático'); auto.clicked.connect(self.give_auto); add.addWidget(auto)
+        auto.setToolTip('Para visores (PDF, imágenes...): ve solo el proyecto donde abres el archivo')
         layout.addLayout(add)
 
         row = QHBoxLayout()
@@ -53,16 +55,20 @@ class PermissionsDialog(QDialog):
         for perm in sandbox.load():
             if not sandbox._valid(perm):
                 continue
-            item = QTreeWidgetItem([self.names.get(perm['app'], perm['app']), perm['raiz'],
+            where = 'Automático: el proyecto donde se abra' if perm['raiz'] == sandbox.AUTO else perm['raiz']
+            item = QTreeWidgetItem([self.names.get(perm['app'], perm['app']), where,
                                     'Sí' if perm.get('red') else 'No', 'Sí' if perm.get('dispositivos') else 'No'])
             item.setData(0, 256, (perm['app'], perm['raiz']))
             self.table.addTopLevelItem(item)
 
-    def give(self):
+    def give_auto(self):
+        self.give(sandbox.AUTO)
+
+    def give(self, folder=None):
         app_id = self.app.currentData()
         if not app_id:
             return
-        folder = QFileDialog.getExistingDirectory(self, 'Carpeta para ' + self.app.currentText(), str(PROJECTS))
+        folder = folder or QFileDialog.getExistingDirectory(self, 'Carpeta para ' + self.app.currentText(), str(PROJECTS))
         if not folder:
             return
         devices = cameras() if self.cam.isChecked() else []

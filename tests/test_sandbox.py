@@ -89,6 +89,23 @@ class FlatpakTest(unittest.TestCase):
         self.assertFalse(any(a.startswith('--env=HOME') for a in argv))
 
 
+
+class AutoRootTest(unittest.TestCase):
+    home, projects = Path('/h'), Path('/h/Proyectos')
+    permisos = [{'app': 'visor.desktop', 'raiz': sandbox.AUTO}]
+
+    def test_auto_root(self):
+        f = lambda d: sandbox.auto_root(Path(d), self.projects, self.home, '/h/.config/prosperus/permisos.json')
+        self.assertEqual(f('/h/Proyectos/Altair/Piezas'), Path('/h/Proyectos/Altair'))
+        self.assertEqual(f('/media/usb'), Path('/media/usb'))
+        for d in ('/h/Proyectos', '/h', '/', '/h/.config'):
+            self.assertIsNone(f(d))
+
+    def test_auto_permission_only_without_explicit(self):
+        p = sandbox.permission_for(self.permisos, 'visor.desktop', '/h/Proyectos/Altair/x', self.projects, self.home)
+        self.assertEqual(p['raiz'], '/h/Proyectos/Altair')
+        self.assertIsNone(sandbox.permission_for(self.permisos, 'visor.desktop', '/h', self.projects, self.home))
+
 if __name__ == '__main__':
     unittest.main()
 

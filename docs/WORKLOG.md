@@ -808,3 +808,10 @@ máximo rendimiento; 4) como referencia, una sesión GNOME para saber si es Sway
 - Corre en el proceso de `applications.py` (acción `extract`): el escritorio no se congela con comprimidos grandes.
 - 7z y rar no (no vienen con Python): se abren como antes, preguntando programa.
 - Bomba zip: antes de extraer se lee el índice (en zip es un tope fiable: zipfile no escribe más de lo declarado). Si no cabe dejando 1 GiB libre, se rechaza. Si ocupa más de 1 GB, pasa de 100 MB con proporción mayor de 200:1 o tiene más de 100 000 archivos, pregunta («Al descomprimir ocupará…, ¿continuar?»; acciones `inspect` y `extract … confirmado`). Los normales se extraen sin preguntar.
+
+## 2026-12-01 — Sandbox por carpeta: modo automático para visores
+
+- Permiso con raíz `auto`: el programa ve solo el proyecto donde se abre (la carpeta de primer nivel dentro de Proyectos) o, fuera de Proyectos, la propia carpeta. Nunca Proyectos entero, la carpeta personal o más arriba, ni la carpeta del archivo de permisos.
+- Un permiso por carpeta gana al automático. Ventana de permisos: botón «Automático».
+- `auto_root`: borrador de qwen2.5-coder:3b (el 7b no terminó); no servía (no miraba si la carpeta estaba dentro de Proyectos). Reescrita. Pruebas en `test_sandbox` (las de `AutoRootTest` las añadió otra sesión en paralelo).
+- Primeros permisos reales: FreeCAD (AltaIIID, aspiradora Autonoma, Cursos 3D) y VS Code (Máster Tienda, PrOSperus-desktop) con red; LibreOffice Calc automático sin red.

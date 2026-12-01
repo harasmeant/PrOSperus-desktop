@@ -52,6 +52,8 @@ def _start(app, paths, folder):
         return _without_output(lambda: app.launch([Gio.File.new_for_path(p) for p in paths], None))
     perm = sandbox.permission_for(permisos, app.get_id(), Path(folder).resolve())
     if perm is None:
+        if sandbox.permission_for(permisos, app.get_id(), Path.home() / 'Proyectos' / '_'):
+            raise ValueError(app.get_display_name() + ' se abre dentro de un proyecto, no desde aquí.')
         raise ValueError(app.get_display_name() + ' no tiene permiso en esta carpeta.')
     Path(sandbox.config_home(perm)).mkdir(parents=True, exist_ok=True)
     flatpak_id = app.get_string('X-Flatpak') if isinstance(app, Gio.DesktopAppInfo) else None
