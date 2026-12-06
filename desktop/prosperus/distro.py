@@ -79,10 +79,9 @@ class Distro:
 
     def upgrade_commands(self):
         """Actualizar todo en una consola visible: el gestor enseña la lista y pregunta antes.
-        Respeta lo retenido (núcleo y Sway con `apt-mark hold` en Debian). Primero, PrOSperus desde GitHub."""
+        Respeta lo retenido (núcleo y Sway con `apt-mark hold` en Debian)."""
         system = {'arch': 'sudo pacman -Syu', 'debian': 'sudo apt-get update && sudo apt upgrade'}
-        return ['if command -v prosperus-actualizar >/dev/null; then sudo prosperus-actualizar; fi',
-                system.get(self.key, 'sudo dnf upgrade'),
+        return [system.get(self.key, 'sudo dnf upgrade'),
                 'if command -v flatpak >/dev/null; then sudo flatpak update; fi']
 
     def shell_install(self, packages):

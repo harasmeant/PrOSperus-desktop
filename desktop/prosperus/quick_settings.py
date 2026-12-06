@@ -369,10 +369,6 @@ class QuickSettings(QFrame):
 
         # 7. Sesión: lo que antes solo tenía atajo de teclado, también con el ratón.
         if getattr(shell, 'system_session', False):
-            from .distro import current
-            from .driver_assistant import terminal_command
-            upgrade = terminal_command(current().upgrade_commands(), 'PrOSperus · Actualizar',
-                                       'Listo. Si se ha actualizado el núcleo o la gráfica, reinicia.')
             self.section('Sesión')
             self.session_row = QHBoxLayout()
             for text, tip, argv in (('Bloquear', 'Super+L', ['prosperus-bloquear']),
@@ -380,7 +376,7 @@ class QuickSettings(QFrame):
                                     ('Zona', 'Captura de una zona · Mayús+Impr Pant', ['prosperus-captura', 'zona']),
                                     ('Portapapeles', 'Historial del portapapeles · Super+V', ['prosperus-portapapeles']),
                                     ('Escritorio', 'Ocultar o devolver las ventanas del proyecto · Super+D', None),
-                                    ('Actualizar', 'Actualiza PrOSperus desde GitHub, el sistema y las aplicaciones en una consola: pide la contraseña y enseña qué cambia antes de hacerlo', upgrade),
+                                    ('Actualizar', 'Elige qué traer de GitHub y actualiza PrOSperus, el sistema y las aplicaciones', 'updates'),
                                     ('Cerrar sesión', 'Sale y vuelve a entrar al escritorio · Super+Mayús+E', 'logout')):
                 item = QPushButton(text); item.setToolTip(tip)
                 item.clicked.connect(lambda checked=False, a=argv: self.session_action(a))
@@ -458,6 +454,10 @@ class QuickSettings(QFrame):
         self.shell.quick.menu.close()
         if argv == 'logout':
             self.shell.ask_power('logout'); return
+        if argv == 'updates':
+            from .shell import show_dialog
+            from .updates import UpdatesDialog
+            show_dialog(UpdatesDialog(self.shell)); return
         QTimer.singleShot(300, lambda: self.shell.toggle_desktop() if argv is None else QProcess.startDetached(argv[0], argv[1:]))
 
     def focusNextPrevChild(self, next):

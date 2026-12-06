@@ -2,23 +2,42 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Actualiza el escritorio PrOSperus desde GitHub si la rama publicada tiene otro commit que el instalado.
 # Copia lo mismo que la receta de la ISO: desktop/prosperus y image/rootfs (sin lo propio de cada equipo).
+# Uso: prosperus-actualizar [--rama RAMA] [--excluir RUTA]... [--forzar]
+#   RUTA, relativa al repositorio (desktop/prosperus/… o image/rootfs/…): archivo o carpeta que se deja como está.
+#   --forzar copia aunque el commit sea el instalado. El diálogo Actualizar del escritorio lo llama así.
 # shortcut: no instala paquetes nuevos de apt que pida el código; si los hay, hay que añadirlos a mano.
 set -euo pipefail
 
 REPO=harasmeant/PrOSperus-desktop
-BRANCH=$(cat /etc/prosperus/rama 2>/dev/null || echo main)  # canal: rama de GitHub que se sigue
 STAMP=/usr/share/prosperus/commit
 LIB=/usr/lib/prosperus
 
 main() {
     umask 022
     [ "$(id -u)" -eq 0 ] || exec sudo "$0" "$@"
+    BRANCH=main; FORCE=; KEEP_LIB=(); KEEP_ROOT=()
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --rama) BRANCH=$2; shift 2 ;;
+            --forzar) FORCE=1; shift ;;
+            --excluir)
+                [[ $2 != *..* ]] || { echo "Ruta no válida: $2"; exit 2; }
+                case $2 in
+                    desktop/prosperus/?*) KEEP_LIB+=("${2#desktop/prosperus/}") ;;
+                    image/rootfs/?*) KEEP_ROOT+=(--exclude="*/$2") ;;
+                    *) echo "Solo se excluye dentro de desktop/prosperus/ o image/rootfs/: $2"; exit 2 ;;
+                esac
+                shift 2 ;;
+            *) echo "Opción desconocida: $1"; exit 2 ;;
+        esac
+    done
+    [[ $BRANCH =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "Rama no válida: $BRANCH"; exit 2; }
     remote=$(curl -fsSL --max-time 20 -H 'Accept: application/vnd.github.sha' \
         "https://api.github.com/repos/$REPO/commits/$BRANCH") || { echo "No se pudo consultar GitHub (¿hay red?)."; exit 1; }
     [[ $remote =~ ^[0-9a-f]{40}$ ]] || { echo "Respuesta inesperada de GitHub: $remote"; exit 1; }
     installed=$(cat "$STAMP" 2>/dev/null || echo desconocida)
     echo "PrOSperus instalado: ${installed:0:7} · GitHub ($BRANCH): ${remote:0:7}"
-    if [ "$installed" = "$remote" ]; then echo 'PrOSperus ya está al día.'; return 0; fi
+    if [ "$installed" = "$remote" ] && [ -z "$FORCE" ]; then echo 'PrOSperus ya está al día.'; return 0; fi
 
     work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
     curl -fsSL --max-time 300 -o "$work/src.tar.gz" "https://codeload.github.com/$REPO/tar.gz/$remote"
@@ -29,6 +48,12 @@ main() {
     tar -xzf "$work/src.tar.gz" --no-same-owner --no-same-permissions --wildcards --strip-components=2 \
         -C "$LIB/prosperus.new" '*/desktop/prosperus/'
     mv "$LIB/prosperus.new/prosperus" "$LIB/prosperus.tmp" && rm -rf "$LIB/prosperus.new"
+    for keep in "${KEEP_LIB[@]}"; do  # lo excluido se queda con la versión instalada (o sin crear)
+        rm -rf "$LIB/prosperus.tmp/$keep"
+        if [ -e "$LIB/prosperus/$keep" ]; then mkdir -p "$(dirname "$LIB/prosperus.tmp/$keep")"; cp -a "$LIB/prosperus/$keep" "$LIB/prosperus.tmp/$keep"; fi
+    done
+    [ ${#KEEP_LIB[@]} -eq 0 ] || echo "Se deja como estaba (escritorio): ${KEEP_LIB[*]}"
+    [ ${#KEEP_ROOT[@]} -eq 0 ] || echo "Se deja como estaba (sistema): ${KEEP_ROOT[*]//--exclude=\*\//}"
     python3 -m compileall -q "$LIB/prosperus.tmp" >/dev/null || true
     rm -rf "$LIB/prosperus.old"; mv "$LIB/prosperus" "$LIB/prosperus.old"
     mv "$LIB/prosperus.tmp" "$LIB/prosperus"; rm -rf "$LIB/prosperus.old"
@@ -36,7 +61,7 @@ main() {
     # Lo que el instalador a disco escribe para cada equipo no se pisa.
     tar -xzf "$work/src.tar.gz" --no-same-owner --no-same-permissions --wildcards --strip-components=3 -C / \
         --exclude='*/etc/fstab' --exclude='*/etc/hostname' --exclude='*/etc/locale.conf' \
-        --exclude='*/etc/vconsole.conf' --exclude='*/etc/sudoers.d/*' '*/image/rootfs/'
+        --exclude='*/etc/vconsole.conf' --exclude='*/etc/sudoers.d/*' "${KEEP_ROOT[@]}" '*/image/rootfs/'
     chmod 0755 /usr/bin/prosperus* /usr/libexec/prosperus*
     echo "$remote" > "$STAMP"
     echo "PrOSperus actualizado a ${remote:0:7}. Cierra sesión y vuelve a entrar para usarlo."

@@ -1,0 +1,69 @@
+import os
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication
+
+from prosperus import updates
+
+FILES = ['desktop/prosperus/shell.py', 'desktop/prosperus/model.py',
+         'image/rootfs/etc/sway/prosperus.conf', 'image/rootfs/etc/sway/otro.conf', 'image/rootfs/etc/hostname', 'image/rootfs/usr/bin/prosperus']
+
+
+def fake_fetch(branch, installed):
+    return {'branches': ['main', 'pruebas'], 'remote': 'b' * 40, 'files': FILES,
+            'changed': {'desktop/prosperus/shell.py', 'image/rootfs/etc/sway/prosperus.conf'},
+            'commits': ['Mapa: hojas plegadas']}
+
+
+class UpdatesDialogTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.config = tempfile.TemporaryDirectory()
+        patcher = mock.patch.dict(os.environ, {'XDG_CONFIG_HOME': self.config.name}); patcher.start()
+        self.addCleanup(patcher.stop); self.addCleanup(self.config.cleanup)
+
+    def open(self):
+        dialog = updates.UpdatesDialog(fetch=fake_fetch, installed='a' * 40)
+        for _ in range(200):  # espera al hilo de consulta
+            self.app.processEvents()
+            if hasattr(dialog, 'result'):
+                return dialog
+            time.sleep(0.01)
+        self.fail('el diálogo no recibió la consulta')
+
+    def item(self, dialog, path):
+        found = [i for i in dialog.tree.findItems('*', Qt.MatchFlag.MatchWildcard | Qt.MatchFlag.MatchRecursive)
+                 if i.path == path]
+        return found[0]
+
+    def test_unchecked_folder_is_one_exclusion_and_is_remembered(self):
+        dialog = self.open()
+        self.assertEqual(dialog.commits.item(0).text(), 'Mapa: hojas plegadas')
+        self.assertTrue(self.item(dialog, 'image/rootfs/usr/bin/prosperus').isHidden())  # solo lo que cambia
+        self.item(dialog, 'image/rootfs/etc/sway').setCheckState(0, Qt.CheckState.Unchecked)
+        self.item(dialog, 'desktop/prosperus/model.py').setCheckState(0, Qt.CheckState.Unchecked)
+        self.assertEqual(sorted(dialog.exclusions()), ['desktop/prosperus/model.py', 'image/rootfs/etc/sway'])
+        dialog.config = {'rama': 'main', 'excluir': dialog.exclusions()}; updates.save_config(dialog.config)
+        script = dialog.command()[-1]
+        self.assertIn('sudo prosperus-actualizar --rama main', script)
+        self.assertIn('--excluir image/rootfs/etc/sway', script)
+        self.assertIn('flatpak update', script)
+
+        again = self.open()  # lo desmarcado se recuerda
+        self.assertEqual(self.item(again, 'image/rootfs/etc/sway/otro.conf').checkState(0), Qt.CheckState.Unchecked)
+        self.assertEqual(self.item(again, 'desktop/prosperus/shell.py').checkState(0), Qt.CheckState.Checked)
+
+    def test_is_excluded_matches_folders_not_prefixes(self):
+        self.assertTrue(updates.is_excluded('image/rootfs/etc/sway/a', ['image/rootfs/etc/sway']))
+        self.assertFalse(updates.is_excluded('image/rootfs/etc/swayx', ['image/rootfs/etc/sway']))
+
+
+if __name__ == '__main__':
+    unittest.main()

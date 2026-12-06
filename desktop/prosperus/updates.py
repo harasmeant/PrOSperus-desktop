@@ -1,0 +1,222 @@
+"""Actualizaciones de PrOSperus desde GitHub: qué rama seguir, qué cambia y qué no tocar.
+
+Lo que se desmarca se recuerda (~/.config/prosperus/actualizaciones.json) y se pasa a
+prosperus-actualizar con --excluir; la instalación va en una consola visible con sudo.
+"""
+# SPDX-License-Identifier: GPL-3.0-only
+import json
+import os
+import shlex
+import subprocess
+import threading
+import urllib.request
+from pathlib import Path
+
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QListWidget,
+                               QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
+
+from . import distro
+from .driver_assistant import terminal_command
+
+REPO = 'harasmeant/PrOSperus-desktop'
+INSTALLED = Path('/usr/share/prosperus/commit')
+PARTS = ('desktop/prosperus/', 'image/rootfs/')  # lo que copia prosperus-actualizar
+
+
+def config_path():
+    return Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'prosperus' / 'actualizaciones.json'
+
+
+def load_config():
+    try:
+        data = json.loads(config_path().read_text())
+    except (OSError, ValueError):
+        data = {}
+    return {'rama': data.get('rama') or 'main', 'excluir': list(data.get('excluir') or [])}
+
+
+def save_config(config):
+    path = config_path(); path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(config, indent=2, ensure_ascii=False))
+
+
+def is_excluded(path, patterns):
+    return any(path == p or path.startswith(p.rstrip('/') + '/') for p in patterns)
+
+
+def github(path):
+    request = urllib.request.Request('https://api.github.com/repos/' + REPO + path,
+                                     headers={'Accept': 'application/vnd.github+json'})
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return json.load(response)
+
+
+def fetch(branch, installed):
+    """Ramas, commit de la rama, archivos instalables, los que cambian y los mensajes de los commits."""
+    branches = sorted(b['name'] for b in github('/branches?per_page=100'))
+    remote = github('/commits/' + branch)['sha']
+    tree = github(f'/git/trees/{remote}?recursive=1')['tree']
+    files = [t['path'] for t in tree if t['type'] == 'blob' and t['path'].startswith(PARTS)]
+    changed, commits = set(files), []  # sin versión instalada conocida, todo cuenta como cambio
+    if installed and installed != remote:
+        try:
+            compare = github(f'/compare/{installed}...{remote}')
+            changed = {f['filename'] for f in compare.get('files', [])}
+            commits = [c['commit']['message'].splitlines()[0] for c in compare.get('commits', [])][::-1]
+        except OSError:
+            pass  # el commit instalado no está en GitHub (p. ej. una ISO local): se queda «todo»
+    elif installed == remote:
+        changed = set()
+    return {'branches': branches, 'remote': remote, 'files': files, 'changed': changed, 'commits': commits}
+
+
+class Fetcher(QObject):
+    done = Signal(object)
+
+
+class UpdatesDialog(QDialog):
+    def __init__(self, parent=None, fetch=fetch, installed=None):
+        super().__init__(parent)
+        self.setWindowTitle('Actualizar PrOSperus'); self.resize(680, 620)
+        self.fetch = fetch
+        self.installed = installed if installed is not None else self.read_installed()
+        self.config = load_config()
+        layout = QVBoxLayout(self)
+
+        row = QHBoxLayout(); row.addWidget(QLabel('Rama de GitHub:'))
+        self.branch = QComboBox(); self.branch.addItem(self.config['rama'])
+        self.branch.setAccessibleName('Rama de GitHub que se sigue')
+        self.branch.activated.connect(lambda *_: self.refresh())
+        row.addWidget(self.branch, 1); layout.addLayout(row)
+
+        self.status = QLabel('Consultando GitHub…'); self.status.setWordWrap(True); layout.addWidget(self.status)
+        self.commits = QListWidget(); self.commits.setAccessibleName('Cambios nuevos'); self.commits.setMaximumHeight(140)
+        layout.addWidget(self.commits)
+
+        note = QLabel('Desmarca lo que no quieres que se actualice (se recuerda). En negrita, lo que cambia. '
+                      'Excluir archivos sueltos del escritorio puede dejarlo a medias si dependen unos de otros.')
+        note.setWordWrap(True); note.setObjectName('muted'); layout.addWidget(note)
+        self.only_changed = QCheckBox('Ver solo lo que cambia'); self.only_changed.setChecked(True)
+        self.only_changed.toggled.connect(lambda *_: self.filter_tree()); layout.addWidget(self.only_changed)
+        self.tree = QTreeWidget(); self.tree.setHeaderHidden(True); self.tree.setAccessibleName('Archivos que se actualizan')
+        layout.addWidget(self.tree, 1)
+
+        self.system = QCheckBox('Actualizar también el sistema y las aplicaciones (apt, flatpak)')
+        self.system.setChecked(True); layout.addWidget(self.system)
+        buttons = QHBoxLayout(); buttons.addStretch()
+        self.force = QPushButton('Reinstalar todo'); self.force.setToolTip('Copia la rama entera aunque el commit sea el instalado')
+        self.force.clicked.connect(lambda: self.run(force=True)); buttons.addWidget(self.force)
+        close = QPushButton('Cerrar'); close.clicked.connect(self.reject); buttons.addWidget(close)
+        self.update_button = QPushButton('Actualizar'); self.update_button.setDefault(True)
+        self.update_button.clicked.connect(lambda: self.run()); buttons.addWidget(self.update_button)
+        layout.addLayout(buttons)
+
+        self.fetcher = Fetcher(self); self.fetcher.done.connect(self.show_result)
+        self.refresh()
+
+    @staticmethod
+    def read_installed():
+        try:
+            return INSTALLED.read_text().strip()
+        except OSError:
+            return ''
+
+    def refresh(self):
+        self.update_button.setEnabled(False); self.force.setEnabled(False)
+        self.status.setText('Consultando GitHub…')
+        branch, installed = self.branch.currentText(), self.installed
+
+        def work():
+            try:
+                result = self.fetch(branch, installed)
+            except (OSError, ValueError, KeyError) as error:
+                result = error
+            try:
+                self.fetcher.done.emit(result)
+            except RuntimeError:
+                pass  # el diálogo se cerró antes de que respondiera GitHub
+        threading.Thread(target=work, daemon=True).start()
+
+    def show_result(self, result):
+        if isinstance(result, Exception):
+            self.status.setText(f'No se pudo consultar GitHub: {result}'); return
+        self.result = result
+        current = self.branch.currentText()
+        self.branch.blockSignals(True); self.branch.clear(); self.branch.addItems(result['branches'] or [current])
+        self.branch.setCurrentText(current); self.branch.blockSignals(False)
+        installed = self.installed[:7] or 'desconocida'
+        if not result['changed']:
+            text = f'Al día: instalado {installed} = GitHub {result["remote"][:7]}.'
+        else:
+            text = f'Instalado {installed} · GitHub {result["remote"][:7]}: {len(result["changed"])} archivos cambian.'
+        self.status.setText(text)
+        self.commits.clear(); self.commits.addItems(result['commits'] or (['Versión instalada desconocida: se instala la rama entera.']
+                                                                          if not self.installed else []))
+        self.build_tree(); self.update_button.setEnabled(True); self.force.setEnabled(True)
+
+    def build_tree(self):
+        self.tree.clear(); folders = {}
+        bold = QFont(); bold.setBold(True)
+        for path in sorted(self.result['files']):
+            parent, prefix = self.tree.invisibleRootItem(), ''
+            for part in path.split('/')[:-1]:
+                prefix += part + '/'
+                if prefix not in folders:
+                    item = QTreeWidgetItem(parent, [part]); item.path = prefix.rstrip('/')
+                    item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsAutoTristate)
+                    folders[prefix] = item
+                parent = folders[prefix]
+            leaf = QTreeWidgetItem(parent, [path.rsplit('/', 1)[-1]]); leaf.path = path
+            leaf.setFlags(leaf.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            if path in self.result['changed']:
+                leaf.setFont(0, bold)
+            leaf.setCheckState(0, Qt.CheckState.Unchecked if is_excluded(path, self.config['excluir'])
+                               else Qt.CheckState.Checked)
+        self.tree.expandAll(); self.filter_tree()
+
+    def filter_tree(self):
+        def walk(item):
+            if item.childCount() == 0:
+                visible = not self.only_changed.isChecked() or item.path in self.result['changed']
+            else:
+                visible = any([walk(item.child(i)) for i in range(item.childCount())])
+            item.setHidden(not visible); return visible
+        root = self.tree.invisibleRootItem()
+        for i in range(root.childCount()):
+            walk(root.child(i))
+
+    def exclusions(self):
+        """Lo desmarcado; una carpeta desmarcada entera cuenta como una sola entrada."""
+        found = []
+
+        def walk(item):
+            state = item.checkState(0)
+            if state == Qt.CheckState.Unchecked:
+                found.append(item.path)
+            elif state == Qt.CheckState.PartiallyChecked:
+                for i in range(item.childCount()):
+                    walk(item.child(i))
+        root = self.tree.invisibleRootItem()
+        for i in range(root.childCount()):
+            walk(root.child(i))
+        return found
+
+    def command(self, force=False):
+        argv = ['sudo', 'prosperus-actualizar', '--rama', self.branch.currentText()]
+        argv += [a for path in self.config['excluir'] for a in ('--excluir', path)] + (['--forzar'] if force else [])
+        commands = [shlex.join(argv)]
+        if self.system.isChecked():
+            commands += distro.current().upgrade_commands()
+        return terminal_command(commands, 'PrOSperus · Actualizar',
+                                'Listo. Cierra sesión y vuelve a entrar; si cambió el núcleo o la gráfica, reinicia.')
+
+    def run(self, force=False):
+        self.config = {'rama': self.branch.currentText(), 'excluir': self.exclusions()}
+        save_config(self.config)
+        try:
+            subprocess.Popen(self.command(force), start_new_session=True)
+            self.accept()
+        except OSError as error:
+            self.status.setText('No se pudo abrir la consola: ' + str(error))
