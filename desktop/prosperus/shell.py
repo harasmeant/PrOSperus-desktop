@@ -516,12 +516,20 @@ class LeafNode(QPushButton):
     def __init__(self, surface, parent_node, path=None, more=0):
         super().__init__(surface)
         self.surface, self.parent_node, self.path = surface, parent_node, path
-        self.text_value = f'+{more} más' if path is None else (path.name if path.is_dir() or path.suffix.lower() != '.md' else path.stem)
+        self.total, self.folded = more, False  # total: entradas de la carpeta (solo en «+N más»)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip(self.text_value if path is None else str(path.relative_to(surface.shell.vault.root)))
-        self.setAccessibleName(self.text_value)
+        if path is None:
+            self.set_more(more)
+        else:
+            self.text_value = path.name if path.is_dir() or path.suffix.lower() != '.md' else path.stem
+            self.setToolTip(str(path.relative_to(surface.shell.vault.root)))
+            self.setAccessibleName(self.text_value)
         self.clicked.connect(self.open)
+
+    def set_more(self, count):
+        self.text_value = f'+{count} más'
+        self.setToolTip(self.text_value); self.setAccessibleName(self.text_value); self.update()
 
     def mousePressEvent(self, event):
         self.press = event.position().toPoint() if event.button() == Qt.MouseButton.LeftButton else None
@@ -591,14 +599,23 @@ class Surface(QWidget):
                 inside = self.shell.desktop_entries(node.path)
             except (OSError, ValueError):
                 continue
-            shown = inside[:self.LEAVES]
-            for path in shown:
+            for path in inside[:self.LEAVES]:
                 self.leaves.append(LeafNode(self, node, path))
-            if len(inside) > len(shown):
-                self.leaves.append(LeafNode(self, node, more=len(inside) - len(shown)))
-        for leaf in self.leaves:
-            leaf.show()
+            self.leaves.append(LeafNode(self, node, more=len(inside)))  # arrange() decide cuántas caben
+        self.fold_leaves(self.LEAVES)
         self.compute_links()
+
+    def fold_leaves(self, shown):
+        """Enseña las `shown` primeras hojas de cada carpeta; «+N más» cuenta las demás."""
+        index = {}
+        for leaf in self.leaves:
+            if leaf.path is None:
+                leaf.set_more(leaf.total - shown)
+                leaf.folded = leaf.total <= shown
+            else:
+                index[leaf.parent_node] = index.get(leaf.parent_node, -1) + 1
+                leaf.folded = index[leaf.parent_node] >= shown
+            leaf.setVisible(not leaf.folded)
 
     # Animar transición al abrir directorio
     def open_node(self, node):
@@ -759,7 +776,7 @@ class Surface(QWidget):
             if self.nodes[i] not in self.slot_of:
                 self.slot_of[self.nodes[i]] = next(free)
 
-        fixed = [(self.center.x(), self.center.y(), self.center.width(), self.center.height())]
+        fixed, placed = [(self.center.x(), self.center.y(), self.center.width(), self.center.height())], []
         for widget in self.nodes:
             cx, cy = self.slots[self.slot_of[widget]]
             if widget is self.expanding or widget is self.dragging:
@@ -767,28 +784,41 @@ class Surface(QWidget):
             w, h = (fw, fh) if widget.path.is_dir() else (nw, nh)
             rect = clamp(cx, cy, w, h); widget.setGeometry(rect)
             fixed.append((rect.x(), rect.y(), rect.width(), rect.height()))
-            # Hojas de la carpeta: hacia fuera, en la dirección de su hueco.
-            leaves = [leaf for leaf in self.leaves if leaf.parent_node is widget]
-            angle = math.atan2(cy - height / 2, cx - width / 2)
-            dx, dy = math.cos(angle), math.sin(angle)
-            horizontal = abs(dx) > abs(dy)
-            outward = cx + dx * (fw / 2 + lw / 2 + 50)
-            if horizontal and not lw / 2 + 4 <= outward <= width - lw / 2 - 4:
-                # Sin sitio hacia fuera (pantallas estrechas): las hojas van debajo o encima de la tarjeta.
-                horizontal, dx, dy = False, 0.0, (1.0 if cy >= height / 2 else -1.0)
-            gap = lh + 8 if horizontal else lw + 10
-            distance = (fw / 2 + lw / 2 + 50) if horizontal else (fh / 2 + lh / 2 + 56)
-            for j, leaf in enumerate(leaves):
-                offset = (j - (len(leaves) - 1) / 2) * gap
-                leaf.setGeometry(clamp(cx + dx * distance + (0 if horizontal else offset),
-                                       cy + dy * distance + (offset if horizontal else 0), lw, lh))
+            placed.append((widget, cx, cy))
 
-        # Solo se apartan las hojas: las tarjetas se quedan en su hueco de la rejilla.
-        leaves = [leaf for leaf in self.leaves if leaf.isVisible() and leaf.parent_node is not self.expanding]
-        rects = separate([(l.x(), l.y(), l.width(), l.height()) for l in leaves], fixed=fixed,
-                         bounds=(4, 4, width - 8, height - 8), gap=10)
-        for leaf, rect in zip(leaves, rects):
-            leaf.setGeometry(QRect(*rect))
+        def place_leaves():
+            for widget, cx, cy in placed:
+                # Hojas de la carpeta: hacia fuera, en la dirección de su hueco.
+                leaves = [leaf for leaf in self.leaves if leaf.parent_node is widget and not leaf.folded]
+                angle = math.atan2(cy - height / 2, cx - width / 2)
+                dx, dy = math.cos(angle), math.sin(angle)
+                horizontal = abs(dx) > abs(dy)
+                outward = cx + dx * (fw / 2 + lw / 2 + 50)
+                if horizontal and not lw / 2 + 4 <= outward <= width - lw / 2 - 4:
+                    # Sin sitio hacia fuera (pantallas estrechas): las hojas van debajo o encima de la tarjeta.
+                    horizontal, dx, dy = False, 0.0, (1.0 if cy >= height / 2 else -1.0)
+                gap = lh + 8 if horizontal else lw + 10
+                distance = (fw / 2 + lw / 2 + 50) if horizontal else (fh / 2 + lh / 2 + 56)
+                for j, leaf in enumerate(leaves):
+                    offset = (j - (len(leaves) - 1) / 2) * gap
+                    leaf.setGeometry(clamp(cx + dx * distance + (0 if horizontal else offset),
+                                           cy + dy * distance + (offset if horizontal else 0), lw, lh))
+            # Solo se apartan las hojas: las tarjetas se quedan en su hueco de la rejilla.
+            leaves = [leaf for leaf in self.leaves if leaf.isVisible() and leaf.parent_node is not self.expanding]
+            rects = [QRect(*r) for r in separate([(l.x(), l.y(), l.width(), l.height()) for l in leaves], fixed=fixed,
+                                                  bounds=(4, 4, width - 8, height - 8), gap=10)]
+            for leaf, rect in zip(leaves, rects):
+                leaf.setGeometry(rect)
+            cards = [QRect(*f) for f in fixed]
+            return any(a.intersects(b) for i, a in enumerate(rects) for b in rects[i + 1:] + cards)
+
+        # Si las hojas no caben sin montarse, cada carpeta enseña menos y «+N más» cuenta el resto.
+        # Durante la animación de entrar o salir de una carpeta las hojas siguen ocultas.
+        for shown in range(self.LEAVES, -1, -1) if getattr(self, 'morph', None) is None else [None]:
+            if shown is not None:
+                self.fold_leaves(shown)
+            if not place_leaves():
+                break
 
         for panel in self.shell.panels.values():
             panel.resize(min(panel.width(), width), min(panel.height(), height))

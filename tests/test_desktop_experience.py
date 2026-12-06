@@ -51,6 +51,22 @@ class DesktopExperienceTests(unittest.TestCase):
         surface.drop(a)
         self.assertEqual((surface.slot_of[a], surface.slot_of[b]), (slot_b, slot_a))
 
+    def test_crowded_map_folds_leaves_instead_of_overlapping(self):
+        crowded = self.root / 'Lleno'
+        for i in range(6):
+            for j in range(12):
+                (crowded / f'Carpeta{i}' / f'Sub{j}').mkdir(parents=True)
+        self.window.resize(1366, 768); self.app.processEvents()
+        self.window.navigate(crowded); self.app.processEvents()
+        surface = self.window.surface; surface.arrange()
+        leaves = [leaf for leaf in surface.leaves if leaf.isVisible()]
+        rects = [leaf.geometry() for leaf in leaves]
+        self.assertFalse(any(a.intersects(b) for i, a in enumerate(rects) for b in rects[i + 1:]))
+        for node in surface.nodes:  # lo que no se ve lo cuenta «+N más»
+            mine = [leaf for leaf in leaves if leaf.parent_node is node]
+            more = next(leaf for leaf in mine if leaf.path is None)
+            self.assertEqual(more.text_value, f'+{12 - (len(mine) - 1)} más')
+
     def test_dropping_a_note_on_a_folder_moves_it_inside(self):
         self.window.navigate(self.root / 'Laboratorio')
         surface = self.window.surface
