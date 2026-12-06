@@ -128,8 +128,9 @@ for attempt in "${renderer:-gles2} $WLR_DRM_DEVICES" ${retry:+"$retry"} "gles2 $
     started=$(date +%s)
     run_sway
     status=$?
-    # Sin aviso y tras más de 20 s, es una salida normal (cerrar sesión).
-    [ ! -e "$flag" ] && [ $(( $(date +%s) - started )) -ge 20 ] && exit $status
+    # Sin aviso, una salida limpia (cerrar o reiniciar la sesión, aunque sea a los pocos segundos)
+    # o tras más de 20 s es normal. Solo un cierre en falso al poco de arrancar cambia de gráfica.
+    [ ! -e "$flag" ] && { [ $status -eq 0 ] || [ $(( $(date +%s) - started )) -ge 20 ]; } && exit $status
     echo "Sin pantallas con $devices [$WLR_RENDERER]; se prueba otra combinación" | systemd-cat -t prosperus-diag
 done
 exit 1

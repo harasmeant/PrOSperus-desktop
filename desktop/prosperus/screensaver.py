@@ -47,6 +47,9 @@ SUFFIXES = ('.png', '.jpg', '.jpeg', '.webp', '.avif')
 GL_TRIANGLE_STRIP, GL_FLOAT = 0x0005, 0x1406
 
 FRAGMENT = '''
+#ifdef GL_ES
+precision mediump float;
+#endif
 uniform sampler2D img_a;
 uniform sampler2D img_b;
 uniform vec4 crop_a;

@@ -27,6 +27,9 @@ void main() {
 # Ondulación: dos ondas lentas cruzadas, solo donde la imagen tiene luz o color (telas, hojas);
 # un brillo que se desplaza con la onda da la sensación de tela. Luego el fundido y el velo.
 FRAGMENT = '''
+#ifdef GL_ES
+precision mediump float;
+#endif
 uniform sampler2D before;
 uniform sampler2D after;
 uniform vec4 crop_before;
