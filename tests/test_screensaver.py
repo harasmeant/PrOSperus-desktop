@@ -69,6 +69,19 @@ class WindowSessionTest(unittest.TestCase):
         placed = [identity for identity, _ in targets(tree, workspaces, 'eDP-1', LayoutOptions())]
         self.assertEqual(placed, [8])
 
+    def test_fullscreen_app_is_never_arranged(self):
+        # Una aplicación a pantalla completa (vídeo, proyector) no se recoloca al abrir o cerrar otra.
+        projector = {'type': 'floating_con', 'id': 7, 'app_id': 'python3', 'fullscreen_mode': 1,
+                     'nodes': [], 'floating_nodes': []}
+        app = {'type': 'floating_con', 'id': 8, 'app_id': 'foot', 'fullscreen_mode': 0, 'nodes': [], 'floating_nodes': []}
+        tree = {'type': 'root', 'nodes': [{'type': 'workspace', 'name': '1', 'nodes': [],
+                                           'floating_nodes': [projector, app]}], 'floating_nodes': []}
+        workspaces = [{'name': '1', 'output': 'eDP-1', 'visible': True,
+                       'rect': {'x': 0, 'y': 0, 'width': 1920, 'height': 1080}}]
+        from prosperus.window_layouts import LayoutOptions
+        placed = [identity for identity, _ in targets(tree, workspaces, 'eDP-1', LayoutOptions())]
+        self.assertEqual(placed, [8])
+
 
 if __name__ == '__main__':
     unittest.main()

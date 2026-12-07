@@ -142,8 +142,9 @@ def targets(tree, workspaces, output, options, arrangement=Arrangement()):
     node = next((n for n in walk(tree) if n.get('type') == 'workspace' and n.get('name') == workspace['name']), None)
     if node is None:
         raise ValueError('El espacio de trabajo ha cambiado; vuelve a intentarlo.')
+    # Las que una aplicación pone a pantalla completa (vídeo, proyector) no se recolocan: se la quitaría.
     windows = [n for n in walk(node) if (n.get('app_id') or n.get('window'))
-               and n.get('app_id') not in SHELL_IDS
+               and n.get('app_id') not in SHELL_IDS and not n.get('fullscreen_mode')
                and (n.get('window_properties') or {}).get('class') != DESKTOP_ID]
     by_id = {n['id']: n for n in windows}
     windows = [by_id[i] for i in arrangement.sequence(by_id)]
