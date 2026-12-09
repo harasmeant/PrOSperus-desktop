@@ -1,4 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -41,6 +44,20 @@ class ProjectWindowsTests(unittest.TestCase):
         self.assertEqual(icon_name('com.example.FreeCAD', icons), 'freecad')  # último segmento
         self.assertEqual(icon_name('desconocida', icons), 'desconocida')
         self.assertEqual(icon_name('', icons), '')
+
+
+class DemoScriptTests(unittest.TestCase):
+    def test_demo_runs_and_shows_drawer_with_icons(self):
+        try:
+            import PySide6  # noqa: F401
+        except ImportError:
+            self.skipTest('Sin PySide6')
+        script = Path(__file__).resolve().parents[1] / 'scripts/demo-tarjetero.py'
+        env = dict(os.environ, QT_QPA_PLATFORM='offscreen')
+        result = subprocess.run([sys.executable, str(script), '--cada', '1.5', '--salir-tras', '2.2'],
+                                env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Demo OK', result.stdout)
 
 
 if __name__ == '__main__':
