@@ -1888,7 +1888,11 @@ class Desktop(QMainWindow):
 
     def close_top_note(self):
         if self.drawer.isVisible():
-            self.drawer.hide(); return
+            announcing = self.drawer.announce_timer.isActive()
+            self.drawer.hide()
+            if not announcing:
+                return  # abierto a mano: Esc/Ctrl+W solo lo cierran
+            # Solo asomaba por el cambio de escritorio: la tecla sigue con lo suyo.
         visible = [p for p in self.surface.children() if isinstance(p, NotePanel) and p.isVisible()]
         focused = QApplication.focusWidget()
         for panel in visible:
