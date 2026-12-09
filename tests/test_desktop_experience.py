@@ -108,6 +108,66 @@ class DesktopExperienceTests(unittest.TestCase):
         again.drawer.toggle_view()
         self.assertEqual(settings.value('projects/view'), 'stack')
 
+    def test_switching_desktop_shows_drawer_with_open_apps(self):
+        window, drawer = self.window, self.window.drawer
+        window.navigate(self.root / 'Bienvenida'); drawer.hide(); self.app.processEvents()
+        window.set_project_windows({'Cuaderno': [
+            {'id': 1, 'name': 'Pieza', 'app': 'org.freecad.FreeCAD', 'hidden': False},
+            {'id': 2, 'name': 'Otra pieza', 'app': 'org.freecad.FreeCAD', 'hidden': True},
+            {'id': 3, 'name': 'Web', 'app': 'firefox', 'hidden': True}]})
+        window.step_project(1); self.app.processEvents()
+        self.assertEqual(window.folder, self.root / 'Cuaderno')
+        self.assertTrue(drawer.isVisible())
+        self.assertTrue(drawer.announce_timer.isActive())
+        focus = QApplication.focusWidget()  # el teclado sigue en el escritorio
+        self.assertTrue(focus is None or not drawer.isAncestorOf(focus))
+        front = next(card for card in drawer.stack.cards if card.offset == 0)
+        self.assertEqual(front.path, self.root / 'Cuaderno')
+        self.assertEqual([(w['app'], w['hidden']) for w in front.apps],
+                         [('org.freecad.FreeCAD', False), ('firefox', True)])
+        self.assertIn('Web', front.toolTip())
+        front.grab()  # pinta la columna de iconos sin errores
+        # Moverse dentro del mismo proyecto no lo vuelve a sacar.
+        drawer.hide(); window.navigate(self.root / 'Cuaderno'); self.app.processEvents()
+        self.assertFalse(drawer.isVisible())
+        # Abrir desde el propio tarjetero no lo anuncia de nuevo.
+        drawer.reveal(); drawer.step(1); drawer.open_current()
+        self.assertFalse(drawer.announce_timer.isActive())
+
+    def test_super_tab_with_sway_floats_drawer_above_apps_and_opens_on_release(self):
+        window, drawer = self.window, self.window.drawer
+        window.navigate(self.root / 'Bienvenida'); drawer.hide(); self.app.processEvents()
+        window.windows.available = True  # como bajo Sway (sin socket: las órdenes fallan en silencio)
+        with patch.object(window.windows, 'float_overlay') as float_overlay, \
+                patch('prosperus.projects.QGuiApplication.queryKeyboardModifiers',
+                      return_value=Qt.KeyboardModifier.MetaModifier) as modifiers:
+            window.project_key(1); window.project_key(1)
+            self.assertTrue(drawer.overlay and drawer.isVisible() and drawer.isWindow())
+            self.assertEqual(drawer.windowTitle(), 'Proyectos')
+            float_overlay.assert_called_once()
+            self.assertEqual(drawer.filtered[drawer.index], self.root / 'Laboratorio')
+            self.assertEqual(window.folder, self.root / 'Bienvenida')  # aún no: Super sigue pulsada
+            modifiers.return_value = Qt.KeyboardModifier.NoModifier  # suelta Super
+            QTest.qWait(250)
+        self.assertEqual(window.folder, self.root / 'Laboratorio')
+        self.assertFalse(drawer.overlay or drawer.isVisible())
+        self.assertIs(drawer.parentWidget(), window.background)  # vuelve dentro del escritorio
+        drawer.reveal(); self.assertTrue(drawer.isVisible())  # y sigue funcionando como siempre
+
+    def test_back_covers_show_a_wide_strip(self):
+        from prosperus.projects import SPREAD
+        drawer = self.window.drawer
+        (self.root / 'Cuarto').mkdir(); (self.root / 'Quinto').mkdir()
+        self.window.refresh_projects()
+        self.window.resize(1280, 900); drawer.reveal(); self.app.processEvents()
+        cards = sorted(drawer.stack.cards, key=lambda c: c.offset)
+        self.assertEqual([c.offset for c in cards], [-2, -1, 0, 1, 2])
+        for back, front in zip(cards, cards[1:]):
+            if back.offset < 0:
+                self.assertGreaterEqual(front.y() - back.y(), SPREAD)
+        self.assertGreaterEqual(cards[0].y(), 0)
+        self.assertLessEqual(cards[-1].geometry().bottom(), drawer.stack.height())
+
     def test_cover_filter_wrap_and_pin(self):
         drawer = self.window.drawer
         drawer.reveal(); drawer.step(-1)

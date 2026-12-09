@@ -1227,7 +1227,9 @@ class Desktop(QMainWindow):
         self.windows.message.connect(lambda text: self.status.setText(text))
         self.app_windows = []
         self.windows.windows_changed.connect(self.set_app_windows)
-        self.windows.project_step.connect(self.step_project)
+        self.project_windows = {}  # {proyecto: [ventanas]}: mini iconos del tarjetero
+        self.windows.projects_changed.connect(self.set_project_windows)
+        self.windows.project_step.connect(self.project_key)
         self.windows.search_requested.connect(self.toggle_applications)
         self.recent = {}  # ('app', id) o ('note', ruta) → última vez que tuvo el foco
         self.switcher = WindowSwitcher(self)
@@ -1383,7 +1385,8 @@ class Desktop(QMainWindow):
     # Posiciona capas según tamaño pantalla y escalado de texto
     def position_overlays(self):
         if hasattr(self, 'drawer'):
-            self.drawer.setGeometry(0, 0, min(round(self.drawer.panel_width() * self.accessibility.text_scale / 100), self.width() - 100), self.background.height())
+            if not self.drawer.overlay:
+                self.drawer.setGeometry(0, 0, min(round(self.drawer.panel_width() * self.accessibility.text_scale / 100), self.width() - 100), self.background.height())
             self.edge.setGeometry(0, self.background.height() // 2 - 45, 25, 90)
             self.drawer.raise_()
 
@@ -1750,6 +1753,12 @@ class Desktop(QMainWindow):
         else:
             self.windows.focus_desktop(); self.open_note(item['path'])
 
+    def set_project_windows(self, projects):
+        if projects != self.project_windows:
+            self.project_windows = projects
+            if self.drawer.isVisible():
+                self.drawer.sync_apps()
+
     def set_app_windows(self, windows):
         if windows != self.app_windows:
             self.app_windows = windows; self.update_dock()
@@ -1793,6 +1802,8 @@ class Desktop(QMainWindow):
             self.folder = folder; self.page = 0
             self.apps.working_directory = str(folder)
             parts = folder.relative_to(self.vault.root).parts
+            # Cambio de escritorio (de un proyecto a otro): el tarjetero sale un momento.
+            changed = bool(parts) and parts[0] != self.windows.workspace
             self.windows.switch_workspace(parts[0] if parts else 'General')
             self.search.blockSignals(True); self.search.clear(); self.search.blockSignals(False)
             self.apply_appearance(); self.render()
@@ -1801,7 +1812,9 @@ class Desktop(QMainWindow):
                 if panel.isVisible():
                     panel.raise_()  # render() acaba de crear tarjetas encima de las notas que estaban ocultas
             self.update_dock()
-            if self.drawer.isVisible():
+            if changed and not self.drawer.opening and self.isVisible():
+                self.drawer.announce()
+            elif self.drawer.isVisible():
                 self.drawer.refresh()
             self.surface.setFocus()
             return True
@@ -1868,6 +1881,13 @@ class Desktop(QMainWindow):
         for path in watch_strings:
             if path not in self.watcher.directories() and os.path.exists(path):
                 self.watcher.addPath(path)
+
+    def project_key(self, direction):
+        """Super+Tab desde Sway: el tarjetero sale encima de las aplicaciones y al soltar Super se abre."""
+        if self.windows.available:
+            self.drawer.cycle(direction)
+        else:
+            self.step_project(direction)
 
     def step_project(self, direction):
         if not self.project_paths:
@@ -2204,7 +2224,11 @@ class Desktop(QMainWindow):
 
     def close_top_note(self):
         if self.drawer.isVisible():
-            self.drawer.hide(); return
+            announcing = self.drawer.announce_timer.isActive()
+            self.drawer.hide()
+            if not announcing:
+                return  # abierto a mano: Esc/Ctrl+W solo lo cierran
+            # Solo asomaba por el cambio de escritorio: la tecla sigue con lo suyo.
         visible = [p for p in self.surface.children() if isinstance(p, NotePanel) and p.isVisible()]
         focused = QApplication.focusWidget()
         for panel in visible:
