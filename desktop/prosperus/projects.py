@@ -1,9 +1,10 @@
 """Tarjetero de proyectos: portadas apiladas (por defecto) o escritorios en cuadrícula."""
 # SPDX-License-Identifier: GPL-3.0-only
 from pathlib import Path
+import time
 
 from PySide6.QtCore import QEvent, QPoint, QRectF, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea,
                                QSizePolicy, QVBoxLayout, QWidget)
 
@@ -16,6 +17,9 @@ GRID_KEYS = (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down, 
              Qt.Key.Key_End, Qt.Key.Key_Return, Qt.Key.Key_Enter)
 VIEW_KEY = 'projects/view'  # 'stack' (tarjetero) o 'grid' (cuadrícula)
 PANEL_WIDTH = {'stack': 370, 'grid': 660}
+SPREAD = 64   # franja visible de cada portada de detrás
+SHRINK = 7    # cuánto encoge cada portada de detrás por cada lado
+OVERLAY_TITLE = 'Proyectos'  # con Sway, el tarjetero de Super+Tab es una ventana flotante propia
 ANNOUNCE_MS = 2600  # al cambiar de escritorio, el tarjetero se ve este tiempo y se recoge solo
 _ICONS = {}  # app_id/clase → QIcon (buscar en el tema cuesta: una vez por aplicación)
 
@@ -126,15 +130,18 @@ class Cover(QPushButton):
         p.drawRoundedRect(rect, 12, 12)
         p.setPen(QColor(self.colors.text))
         if self.offset:
-            p.setFont(QFont('DejaVu Sans', font_size(10), QFont.Weight.Bold))
-            y = 10 if self.offset < 0 else self.height() - 35
-            p.drawText(QRectF(16, y, self.width() - 32, 25), Qt.AlignmentFlag.AlignVCenter, self.path.name)
+            p.setFont(QFont('DejaVu Sans', font_size(11), QFont.Weight.Bold))
+            # Nombre centrado en la franja que asoma (arriba o abajo de la portada).
+            y = (SPREAD - 25) / 2 if self.offset < 0 else self.height() - SPREAD + (SPREAD - 25) / 2
+            room = self.width() - 32 - (min(len(self.apps), 4) * 22 if self.apps else 0)
+            p.drawText(QRectF(16, y, room, 25), Qt.AlignmentFlag.AlignVCenter,
+                       p.fontMetrics().elidedText(self.path.name, Qt.TextElideMode.ElideRight, int(room)))
             # Portadas de detrás: solo se asoma una franja; los iconos, en fila junto al nombre.
             if self.apps:
-                size = 16
+                size = 18
                 shown = self.apps[:4]
                 for i, window in enumerate(shown):
-                    rect = QRectF(self.width() - 18 - (len(shown) - i) * (size + 4), y + 4, size, size)
+                    rect = QRectF(self.width() - 18 - (len(shown) - i) * (size + 4), y + (25 - size) / 2, size, size)
                     app_icon(self.shell_, window['app'], self.colors.accent).paint(p, rect.toRect())
             return
         draw_symbol(p, QRectF(20, 20, 24, 24), 'folder', self.colors.accent)
@@ -180,11 +187,14 @@ class CoverStack(QWidget):
         self.arrange()
 
     def arrange(self):
-        height = min(410, max(180, self.height() - 128))
+        # Las de detrás asoman una franja de SPREAD px (antes 43) y apenas encogen,
+        # para que se lean y se puedan pulsar; la de delante sigue igual de grande.
+        reach = max((abs(card.offset) for card in self.cards), default=0)
+        height = min(410, max(180, self.height() - 2 * reach * SPREAD - 16))
         top = (self.height() - height) // 2
         for card in self.cards:
-            inset = 8 + abs(card.offset) * 12
-            card.setGeometry(inset, top + card.offset * 43, max(80, self.width() - inset * 2), height)
+            inset = 8 + abs(card.offset) * SHRINK
+            card.setGeometry(inset, top + card.offset * SPREAD, max(80, self.width() - inset * 2), height)
             card.raise_()
 
     def resizeEvent(self, event):
@@ -402,6 +412,10 @@ class ProjectDrawer(QFrame):
         self.index = 0
         self.pinned = False
         self.opening = False
+        # Super+Tab con Sway: el tarjetero pasa a ser una ventana flotante encima de todo.
+        self.overlay = False
+        self.cycling = False
+        self.last_step = 0.0
         self.filtered = []
         self.setObjectName('sidebar')
         layout = QVBoxLayout(self)
@@ -444,6 +458,9 @@ class ProjectDrawer(QFrame):
         # Aviso al cambiar de escritorio: se recoge solo si no tiene el ratón encima.
         self.announce_timer = QTimer(self, singleShot=True, interval=ANNOUNCE_MS)
         self.announce_timer.timeout.connect(self.end_announce)
+        # Mientras se mantiene Super: al soltarla se abre el proyecto elegido (como Alt+Tab).
+        self.cycle_timer = QTimer(self, interval=80)
+        self.cycle_timer.timeout.connect(self.check_super)
         self.hide()
 
     def make_view(self):
@@ -515,6 +532,55 @@ class ProjectDrawer(QFrame):
         for card in getattr(self.stack, 'cards', []):
             card.sync_apps()
 
+    # ---- Super+Tab con Sway: por encima de las aplicaciones ----
+    def cycle(self, direction):
+        """Super+Tab: el tarjetero sale encima de todo; cada Tab baja una; al soltar Super se abre."""
+        if not self.cycling:
+            self.cycling = True
+            self.float_up()
+            self.cycle_timer.start()
+        self.last_step = time.monotonic()
+        self.step(direction)
+
+    def check_super(self):
+        if not self.cycling:
+            self.cycle_timer.stop(); return
+        if not QGuiApplication.queryKeyboardModifiers() & Qt.KeyboardModifier.MetaModifier:
+            self.cycling = False; self.cycle_timer.stop()
+            self.open_current()
+        elif time.monotonic() - self.last_step > 6:
+            # No llega la suelta de Super (el foco no entró): se queda abierto para elegir con clic o Intro.
+            self.cycling = False; self.cycle_timer.stop()
+
+    def float_up(self):
+        """Saca el tarjetero de la ventana del escritorio a una ventana propia (Sway la pone delante)."""
+        shell = self.shell
+        if not self.overlay:
+            QWidget.hide(self)
+            self.overlay = True
+            self.setParent(shell, Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
+            self.setWindowTitle(OVERLAY_TITLE)
+            screen = (shell.screen() or QGuiApplication.primaryScreen()).geometry()
+            width = min(round(self.panel_width() * shell.accessibility.text_scale / 100), screen.width() - 100)
+            self.resize(width, screen.height())
+        self.reveal()
+        self.activateWindow()
+        shell.windows.float_overlay(OVERLAY_TITLE, self.width(), self.height())
+
+    def sink(self):
+        """Devuelve el tarjetero a su sitio, dentro de la ventana del escritorio."""
+        if not self.overlay:
+            return
+        QWidget.hide(self)
+        self.overlay = False
+        self.setParent(self.shell.background, Qt.WindowType.Widget)
+        self.shell.position_overlays()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape:
+            self.hide(); return
+        super().keyPressEvent(event)
+
     def enterEvent(self, event):
         self.announce_timer.stop()  # el ratón entra: se queda hasta que salga
         super().enterEvent(event)
@@ -530,13 +596,16 @@ class ProjectDrawer(QFrame):
         self.show(); self.raise_()
         if take_focus:
             self.stack.setFocus()
-        if entering:
+        if entering and not self.overlay:
             # Entra desde el borde izquierdo y las portadas aparecen una tras otra.
             motion.slide_in(self, QPoint(-self.width(), 0), 260)
             motion.fade_in(self.stack.cards[:12], 220, 28)
 
     def hide(self):
         self.announce_timer.stop()
+        if self.overlay:
+            self.cycling = False; self.cycle_timer.stop()
+            self.sink(); return
         # Sale hacia la izquierda (una imagen del panel): el panel real queda oculto al momento.
         motion.ghost_out(self, QPoint(-self.width(), 0), 190)
 
@@ -592,10 +661,13 @@ class ProjectDrawer(QFrame):
                 self.opening = False
             if not self.pinned:
                 self.hide()
+            elif self.overlay:
+                # Fijado: sigue abierto, pero dentro del escritorio (la ventana flotante se quedaría atrás).
+                self.sink(); self.reveal(take_focus=False)
 
     # Ocultar proyecto no fijado al salir del área
     def leaveEvent(self, event):
-        if not self.pinned:
+        if not self.pinned and not self.cycling:
             self.hide()
         super().leaveEvent(event)
 

@@ -115,6 +115,40 @@ class DesktopExperienceTests(unittest.TestCase):
         drawer.reveal(); drawer.step(1); drawer.open_current()
         self.assertFalse(drawer.announce_timer.isActive())
 
+    def test_super_tab_with_sway_floats_drawer_above_apps_and_opens_on_release(self):
+        window, drawer = self.window, self.window.drawer
+        window.navigate(self.root / 'Bienvenida'); drawer.hide(); self.app.processEvents()
+        window.windows.available = True  # como bajo Sway (sin socket: las órdenes fallan en silencio)
+        with patch.object(window.windows, 'float_overlay') as float_overlay, \
+                patch('prosperus.projects.QGuiApplication.queryKeyboardModifiers',
+                      return_value=Qt.KeyboardModifier.MetaModifier) as modifiers:
+            window.project_key(1); window.project_key(1)
+            self.assertTrue(drawer.overlay and drawer.isVisible() and drawer.isWindow())
+            self.assertEqual(drawer.windowTitle(), 'Proyectos')
+            float_overlay.assert_called_once()
+            self.assertEqual(drawer.filtered[drawer.index], self.root / 'Laboratorio')
+            self.assertEqual(window.folder, self.root / 'Bienvenida')  # aún no: Super sigue pulsada
+            modifiers.return_value = Qt.KeyboardModifier.NoModifier  # suelta Super
+            QTest.qWait(250)
+        self.assertEqual(window.folder, self.root / 'Laboratorio')
+        self.assertFalse(drawer.overlay or drawer.isVisible())
+        self.assertIs(drawer.parentWidget(), window.background)  # vuelve dentro del escritorio
+        drawer.reveal(); self.assertTrue(drawer.isVisible())  # y sigue funcionando como siempre
+
+    def test_back_covers_show_a_wide_strip(self):
+        from prosperus.projects import SPREAD
+        drawer = self.window.drawer
+        (self.root / 'Cuarto').mkdir(); (self.root / 'Quinto').mkdir()
+        self.window.refresh_projects()
+        self.window.resize(1280, 900); drawer.reveal(); self.app.processEvents()
+        cards = sorted(drawer.stack.cards, key=lambda c: c.offset)
+        self.assertEqual([c.offset for c in cards], [-2, -1, 0, 1, 2])
+        for back, front in zip(cards, cards[1:]):
+            if back.offset < 0:
+                self.assertGreaterEqual(front.y() - back.y(), SPREAD)
+        self.assertGreaterEqual(cards[0].y(), 0)
+        self.assertLessEqual(cards[-1].geometry().bottom(), drawer.stack.height())
+
     def test_cover_filter_wrap_and_pin(self):
         drawer = self.window.drawer
         drawer.reveal(); drawer.step(-1)

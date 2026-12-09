@@ -341,6 +341,25 @@ class WindowManager(QObject):
             self.message.emit(f'No se pudo cambiar de escritorio: {e}')
         self.refresh()
 
+    def float_overlay(self, title, width, height):
+        """Pone delante, arriba a la izquierda y con el foco una ventana propia (el tarjetero de Super+Tab).
+        Recién creada puede no estar aún en el árbol: se reintenta un momento."""
+        if not self.available:
+            return
+        pattern = '^' + title.replace('"', '') + '$'
+        command = (f'[app_id="{DESKTOP_ID}" title="{pattern}"] floating enable, border none, '
+                   f'resize set {int(width)} {int(height)}, move position 0 0, focus')
+
+        def run():
+            for _ in range(30):
+                try:
+                    if all(reply.get('success') for reply in request(0, command)):
+                        return
+                except (OSError, ValueError):
+                    pass
+                time.sleep(.05)
+        threading.Thread(target=run, daemon=True).start()
+
     def set_wallpaper(self, path, color):
         """Fondo de Sway (lo que se ve en las demás pantallas): el del proyecto actual.
 
