@@ -1126,6 +1126,8 @@ class Desktop(QMainWindow):
         self.windows.message.connect(lambda text: self.status.setText(text))
         self.app_windows = []
         self.windows.windows_changed.connect(self.set_app_windows)
+        self.project_windows = {}  # {proyecto: [ventanas]}: mini iconos del tarjetero
+        self.windows.projects_changed.connect(self.set_project_windows)
         self.windows.project_step.connect(self.step_project)
         self.windows.search_requested.connect(self.toggle_applications)
         self.recent = {}  # ('app', id) o ('note', ruta) → última vez que tuvo el foco
@@ -1556,6 +1558,12 @@ class Desktop(QMainWindow):
         else:
             self.windows.focus_desktop(); self.open_note(item['path'])
 
+    def set_project_windows(self, projects):
+        if projects != self.project_windows:
+            self.project_windows = projects
+            if self.drawer.isVisible():
+                self.drawer.sync_apps()
+
     def set_app_windows(self, windows):
         if windows != self.app_windows:
             self.app_windows = windows; self.update_dock()
@@ -1599,13 +1607,17 @@ class Desktop(QMainWindow):
             self.folder = folder; self.page = 0
             self.apps.working_directory = str(folder)
             parts = folder.relative_to(self.vault.root).parts
+            # Cambio de escritorio (de un proyecto a otro): el tarjetero sale un momento.
+            changed = bool(parts) and parts[0] != self.windows.workspace
             self.windows.switch_workspace(parts[0] if parts else 'General')
             self.search.blockSignals(True); self.search.clear(); self.search.blockSignals(False)
             self.apply_appearance(); self.render()
             for panel in self.panels.values():
                 panel.setVisible(panel.project == self.folder and not panel.minimized)
             self.update_dock()
-            if self.drawer.isVisible():
+            if changed and not self.drawer.opening and self.isVisible():
+                self.drawer.announce()
+            elif self.drawer.isVisible():
                 self.drawer.refresh()
             self.surface.setFocus()
             return True

@@ -15,6 +15,7 @@ from PySide6.QtCore import QObject, Signal
 
 from .window_session import request, walk, DESKTOP_ID, HANDLE_ID, apply
 from .window_layouts import LayoutOptions
+from .project_windows import group_by_project
 
 SUBSCRIBE_TYPE = 2
 HEADER_SIZE = 14
@@ -80,6 +81,8 @@ def other_outputs(outputs, main):
 
 class WindowManager(QObject):
     windows_changed = Signal(list)
+    # Ventanas de todos los proyectos ({proyecto: [ventanas]}): iconos del tarjetero.
+    projects_changed = Signal(dict)
     message = Signal(str)
     project_step = Signal(int)
     # Super pulsada y soltada sola (Sway: bindsym --release Super_L).
@@ -300,10 +303,10 @@ class WindowManager(QObject):
     def _hidden(self):
         return self.workspace + ' · ocultas'
 
-    def _windows(self):
+    def _windows(self, tree=None):
         """Ventanas del proyecto actual: (nodo, oculta)."""
         found = []
-        for ws in walk(request(4)):
+        for ws in walk(tree if tree is not None else request(4)):
             if ws.get('type') != 'workspace' or ws.get('name') not in (self.workspace, self._hidden()):
                 continue
             for n in walk(ws):
@@ -316,9 +319,11 @@ class WindowManager(QObject):
     # Actualiza lista de ventanas y emite cambios
     def refresh(self):
         try:
+            tree = request(4)
             windows = [{'id': n['id'], 'name': n.get('name') or n.get('app_id') or 'Aplicación', 'hidden': hidden}
-                       for n, hidden in self._windows()]
+                       for n, hidden in self._windows(tree)]
             self.windows_changed.emit(windows)
+            self.projects_changed.emit(group_by_project(tree))
         except (OSError, ValueError, KeyError):
             pass
 

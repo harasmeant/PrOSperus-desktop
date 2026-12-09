@@ -1,8 +1,10 @@
 """Tarjetero de proyectos: portadas apiladas (por defecto) o escritorios en cuadrícula."""
 # SPDX-License-Identifier: GPL-3.0-only
-from PySide6.QtCore import QEvent, QPoint, QRectF, Qt, QVariantAnimation
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea,
+from pathlib import Path
+
+from PySide6.QtCore import QEvent, QPoint, QRectF, Qt, QTimer, QVariantAnimation
+from PySide6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea,
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from . import motion
@@ -14,6 +16,72 @@ GRID_KEYS = (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down, 
              Qt.Key.Key_End, Qt.Key.Key_Return, Qt.Key.Key_Enter)
 VIEW_KEY = 'projects/view'  # 'stack' (tarjetero) o 'grid' (cuadrícula)
 PANEL_WIDTH = {'stack': 370, 'grid': 660}
+ANNOUNCE_MS = 2600  # al cambiar de escritorio, el tarjetero se ve este tiempo y se recoge solo
+_ICONS = {}  # app_id/clase → QIcon (buscar en el tema cuesta: una vez por aplicación)
+
+
+def app_icon(shell, app, color):
+    """Icono de una aplicación abierta: el de su .desktop, el del tema o uno genérico."""
+    if app not in _ICONS:
+        from .project_windows import desktop_icons, icon_name
+        if not hasattr(shell, 'desktop_icons'):
+            shell.desktop_icons = desktop_icons()
+        name = icon_name(app, shell.desktop_icons)
+        icon = QIcon()
+        if name.startswith('/') and Path(name).is_file():
+            icon = QIcon(name)
+        elif name:
+            for candidate in (name, name.lower(), name.rsplit('.', 1)[-1].lower()):
+                icon = QIcon.fromTheme(candidate)
+                if not icon.isNull():
+                    break
+        _ICONS[app] = None if icon.isNull() else icon
+    return _ICONS[app] or symbol_icon('window', color)
+
+
+def open_apps(shell, path):
+    """Una entrada por aplicación (varias ventanas de la misma cuentan una vez), en orden de apertura."""
+    apps = {}
+    for window in getattr(shell, 'project_windows', {}).get(path.name, []):
+        key = window['app'] or window['name']
+        if key in apps:
+            # Atenuada solo si todas sus ventanas están minimizadas.
+            apps[key] = dict(apps[key], hidden=apps[key]['hidden'] and window['hidden'])
+        else:
+            apps[key] = window
+    return list(apps.values())
+
+
+def describe_apps(apps):
+    return ('Abierto: ' + ', '.join(w['name'] for w in apps)) if apps else ''
+
+
+def paint_app_strip(painter, card, apps, colors, size=22, top=46, bottom=40):
+    """Columna de mini iconos pegada al borde derecho de la tarjeta, con «+n» si no caben."""
+    if not apps:
+        return
+    gap = 5
+    room = max(1, int((card.height() - top - bottom + gap) // (size + gap)))
+    shown = apps if len(apps) <= room else apps[:room - 1]
+    extra = len(apps) - len(shown)
+    count = len(shown) + (1 if extra else 0)
+    x = card.width() - size - 14
+    pill = QRectF(x - 5, top - 5, size + 10, count * (size + gap) - gap + 10)
+    fill = QColor(colors.panel); fill.setAlpha(205)
+    painter.save()
+    painter.setPen(Qt.PenStyle.NoPen); painter.setBrush(fill)
+    painter.drawRoundedRect(pill, (size + 10) / 2, (size + 10) / 2)
+    for i, window in enumerate(shown):
+        rect = QRectF(x, top + i * (size + gap), size, size)
+        painter.setOpacity(.45 if window['hidden'] else 1)
+        app_icon(card.shell_, window['app'], colors.accent).paint(painter, rect.toRect())
+    painter.setOpacity(1)
+    if extra:
+        painter.setPen(QColor(colors.text))
+        painter.setFont(QFont('DejaVu Sans', 8, QFont.Weight.Bold))
+        painter.drawText(QRectF(x - 4, top + len(shown) * (size + gap), size + 8, size),
+                         Qt.AlignmentFlag.AlignCenter, f'+{extra}')
+    painter.restore()
 
 class Cover(QPushButton):
     def __init__(self, stack, path, offset):
@@ -25,9 +93,17 @@ class Cover(QPushButton):
         self.active = shell.folder.is_relative_to(path)
         self.notes = len(list(shell.vault.notes(path)))
         self.folders = sum(p.is_dir() for p in shell.vault.entries(path))
+        self.shell_ = shell
         self.setAccessibleName(path.name + (' · Abrir proyecto' if offset == 0 else ' · Ver portada'))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.clicked.connect(lambda: stack.drawer.open_current() if offset == 0 else stack.drawer.step(offset))
+        self.sync_apps()
+
+    def sync_apps(self):
+        self.apps = open_apps(self.shell_, self.path)
+        self.setToolTip(describe_apps(self.apps))
+        self.setAccessibleDescription(describe_apps(self.apps))
+        self.update()
 
     def wheelEvent(self, event):
         self.stack.wheelEvent(event)
@@ -53,6 +129,13 @@ class Cover(QPushButton):
             p.setFont(QFont('DejaVu Sans', font_size(10), QFont.Weight.Bold))
             y = 10 if self.offset < 0 else self.height() - 35
             p.drawText(QRectF(16, y, self.width() - 32, 25), Qt.AlignmentFlag.AlignVCenter, self.path.name)
+            # Portadas de detrás: solo se asoma una franja; los iconos, en fila junto al nombre.
+            if self.apps:
+                size = 16
+                shown = self.apps[:4]
+                for i, window in enumerate(shown):
+                    rect = QRectF(self.width() - 18 - (len(shown) - i) * (size + 4), y + 4, size, size)
+                    app_icon(self.shell_, window['app'], self.colors.accent).paint(p, rect.toRect())
             return
         draw_symbol(p, QRectF(20, 20, 24, 24), 'folder', self.colors.accent)
         p.setFont(QFont('DejaVu Sans', font_size(8), QFont.Weight.Bold))
@@ -62,12 +145,14 @@ class Cover(QPushButton):
             p.drawText(QRectF(self.width() - 84, 20, 65, 24), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, 'En uso')
         p.setPen(QColor(self.colors.text))
         p.setFont(QFont('DejaVu Sans', font_size(21), QFont.Weight.Bold))
-        p.drawText(QRectF(20, self.height() - 125, self.width() - 40, 85), Qt.AlignmentFlag.AlignBottom | Qt.TextFlag.TextWordWrap, self.path.name)
+        right = 40 + (36 if self.apps else 0)
+        p.drawText(QRectF(20, self.height() - 125, self.width() - right, 85), Qt.AlignmentFlag.AlignBottom | Qt.TextFlag.TextWordWrap, self.path.name)
         p.setFont(QFont('DejaVu Sans', font_size(9)))
         p.setPen(QColor(self.colors.muted))
         p.drawText(QRectF(20, self.height() - 34, self.width() - 105, 22), Qt.AlignmentFlag.AlignVCenter, f'{self.notes} notas · {self.folders} carpetas')
         p.setPen(QColor(self.colors.accent))
         p.drawText(QRectF(self.width() - 88, self.height() - 34, 68, 22), Qt.AlignmentFlag.AlignCenter, 'Abrir ↗')
+        paint_app_strip(p, self, self.apps, self.colors, size=24, top=58, bottom=48)
 
 
 class CoverStack(QWidget):
@@ -142,14 +227,21 @@ class GridCard(QPushButton):
         self.active = shell.folder.is_relative_to(path)
         self.notes = len(list(shell.vault.notes(path)))
         self.folders = sum(p.is_dir() for p in shell.vault.entries(path))
+        self.shell_ = shell
         self.setAccessibleName(path.name + ' · Abrir escritorio')
-        self.setToolTip(path.name)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMinimumWidth(MIN_CARD)
         self.height_ = round(self.HEIGHT * shell.accessibility.text_scale / 100)
         self.setFixedHeight(self.height_)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.clicked.connect(self.open)
+        self.sync_apps()
+
+    def sync_apps(self):
+        self.apps = open_apps(self.shell_, self.path)
+        self.setToolTip(self.path.name + ('\n' + describe_apps(self.apps) if self.apps else ''))
+        self.setAccessibleDescription(describe_apps(self.apps))
+        self.update()
 
     # Fijar altura mínima tras cambios de estilo
     def event(self, event):
@@ -219,12 +311,13 @@ class GridCard(QPushButton):
             p.drawText(badge, Qt.AlignmentFlag.AlignCenter, 'En uso')
         p.setPen(QColor(self.colors.text))
         p.setFont(QFont('DejaVu Sans', font_size(13), QFont.Weight.Bold))
-        p.drawText(QRectF(14, 40, self.width() - 28, self.height() - 72),
+        p.drawText(QRectF(14, 40, self.width() - 28 - (30 if self.apps else 0), self.height() - 72),
                    Qt.AlignmentFlag.AlignBottom | Qt.TextFlag.TextWordWrap, self.path.name)
         p.setFont(QFont('DejaVu Sans', font_size(8)))
         p.setPen(QColor(self.colors.muted))
         p.drawText(QRectF(14, self.height() - 30, self.width() - 28, 20), Qt.AlignmentFlag.AlignVCenter,
                    f'{self.notes} notas · {self.folders} carpetas')
+        paint_app_strip(p, self, self.apps, self.colors, size=18, top=44 if self.active else 16, bottom=36)
 
 
 class ProjectGrid(QScrollArea):
@@ -308,6 +401,7 @@ class ProjectDrawer(QFrame):
         self.shell = shell
         self.index = 0
         self.pinned = False
+        self.opening = False
         self.filtered = []
         self.setObjectName('sidebar')
         layout = QVBoxLayout(self)
@@ -347,6 +441,9 @@ class ProjectDrawer(QFrame):
         import_project.clicked.connect(lambda: shell.files.import_folder(shell.vault.root)); actions.addWidget(import_project)
         layout.addLayout(actions)
         self.label_view()
+        # Aviso al cambiar de escritorio: se recoge solo si no tiene el ratón encima.
+        self.announce_timer = QTimer(self, singleShot=True, interval=ANNOUNCE_MS)
+        self.announce_timer.timeout.connect(self.end_announce)
         self.hide()
 
     def make_view(self):
@@ -396,20 +493,50 @@ class ProjectDrawer(QFrame):
         if not self.pinned:
             self.hide()
 
+    def announce(self):
+        """Al cambiar de escritorio: muestra el tarjetero sin quitar el teclado al escritorio."""
+        if self.isVisible() and not self.announce_timer.isActive():
+            self.refresh_selection(); return  # abierto a mano o fijado: solo sigue al proyecto
+        self.reveal(take_focus=False)
+        if not self.pinned:
+            self.announce_timer.start()
+
+    def end_announce(self):
+        focus = QApplication.focusWidget()
+        if not self.pinned and not self.underMouse() and not (focus and self.isAncestorOf(focus)):
+            self.hide()
+
+    def refresh_selection(self):
+        self.index = next((i for i, p in enumerate(self.filtered) if self.shell.folder.is_relative_to(p)), self.index)
+        self.refresh()
+
+    def sync_apps(self):
+        """Han cambiado las aplicaciones abiertas: repintar los iconos sin rehacer las tarjetas."""
+        for card in getattr(self.stack, 'cards', []):
+            card.sync_apps()
+
+    def enterEvent(self, event):
+        self.announce_timer.stop()  # el ratón entra: se queda hasta que salga
+        super().enterEvent(event)
+
     # Mostrar proyectos con animación al entrar desde el borde izquierdo
-    def reveal(self):
+    def reveal(self, take_focus=True):
         self.search.blockSignals(True); self.search.clear(); self.search.blockSignals(False)
         self.filtered = list(self.shell.project_paths)
         self.index = next((i for i, p in enumerate(self.filtered) if self.shell.folder.is_relative_to(p)), 0)
         self.refresh()
         entering = not self.isVisible()
-        self.show(); self.raise_(); self.stack.setFocus()
+        self.announce_timer.stop()
+        self.show(); self.raise_()
+        if take_focus:
+            self.stack.setFocus()
         if entering:
             # Entra desde el borde izquierdo y las portadas aparecen una tras otra.
             motion.slide_in(self, QPoint(-self.width(), 0), 260)
             motion.fade_in(self.stack.cards[:12], 220, 28)
 
     def hide(self):
+        self.announce_timer.stop()
         # Sale hacia la izquierda (una imagen del panel): el panel real queda oculto al momento.
         motion.ghost_out(self, QPoint(-self.width(), 0), 190)
 
@@ -458,7 +585,11 @@ class ProjectDrawer(QFrame):
     # Abrir proyecto actual y ocultar si no está fijado
     def open_current(self):
         if self.filtered:
-            self.shell.navigate(self.filtered[self.index])
+            self.opening = True  # el cambio viene del propio tarjetero: no anunciarlo
+            try:
+                self.shell.navigate(self.filtered[self.index])
+            finally:
+                self.opening = False
             if not self.pinned:
                 self.hide()
 

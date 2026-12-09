@@ -89,6 +89,32 @@ class DesktopExperienceTests(unittest.TestCase):
         again.drawer.toggle_view()
         self.assertEqual(settings.value('projects/view'), 'stack')
 
+    def test_switching_desktop_shows_drawer_with_open_apps(self):
+        window, drawer = self.window, self.window.drawer
+        window.navigate(self.root / 'Bienvenida'); drawer.hide(); self.app.processEvents()
+        window.set_project_windows({'Cuaderno': [
+            {'id': 1, 'name': 'Pieza', 'app': 'org.freecad.FreeCAD', 'hidden': False},
+            {'id': 2, 'name': 'Otra pieza', 'app': 'org.freecad.FreeCAD', 'hidden': True},
+            {'id': 3, 'name': 'Web', 'app': 'firefox', 'hidden': True}]})
+        window.step_project(1); self.app.processEvents()
+        self.assertEqual(window.folder, self.root / 'Cuaderno')
+        self.assertTrue(drawer.isVisible())
+        self.assertTrue(drawer.announce_timer.isActive())
+        focus = QApplication.focusWidget()  # el teclado sigue en el escritorio
+        self.assertTrue(focus is None or not drawer.isAncestorOf(focus))
+        front = next(card for card in drawer.stack.cards if card.offset == 0)
+        self.assertEqual(front.path, self.root / 'Cuaderno')
+        self.assertEqual([(w['app'], w['hidden']) for w in front.apps],
+                         [('org.freecad.FreeCAD', False), ('firefox', True)])
+        self.assertIn('Web', front.toolTip())
+        front.grab()  # pinta la columna de iconos sin errores
+        # Moverse dentro del mismo proyecto no lo vuelve a sacar.
+        drawer.hide(); window.navigate(self.root / 'Cuaderno'); self.app.processEvents()
+        self.assertFalse(drawer.isVisible())
+        # Abrir desde el propio tarjetero no lo anuncia de nuevo.
+        drawer.reveal(); drawer.step(1); drawer.open_current()
+        self.assertFalse(drawer.announce_timer.isActive())
+
     def test_cover_filter_wrap_and_pin(self):
         drawer = self.window.drawer
         drawer.reveal(); drawer.step(-1)
