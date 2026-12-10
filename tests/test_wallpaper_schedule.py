@@ -34,6 +34,21 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual([(e['hora'], e['imagen'], e['tono']) for e in data['horas']],
                              [(9, 'wallpaper-09.jpg', 'fondo'), (20, None, 'noche')])
 
+    def test_desktop_font_is_validated_and_reaches_its_palette(self):
+        from PySide6.QtWidgets import QApplication
+        from prosperus.appearance import palette_for
+        QApplication.instance() or QApplication([])  # palette_for carga letras bajadas (QFontDatabase)
+        from prosperus.model import Vault
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve(); project = root / 'Proyecto'; (project / 'Sub').mkdir(parents=True)
+            vault = Vault(root)
+            self.assertEqual(palette_for(vault, project).font, 'sans-serif')  # la del sistema
+            save(project, {'letra': 'Nimbus Sans'})
+            self.assertEqual(palette_for(vault, project / 'Sub').font, 'Nimbus Sans')  # la heredan las subcarpetas
+            self.assertIn("font-family: 'Nimbus Sans'", palette_for(vault, project).css())
+            save(project, {'letra': "x'; } QWidget { color: red"})
+            self.assertIsNone(load(project)['letra'])
+
     def test_scene_uses_hour_images_and_base(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp); base = folder / 'wallpaper.png'; base.write_bytes(b'x')

@@ -1,21 +1,25 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Selector de fondos de la carpeta actual (cwd): imagen, tono (contraste, suavidad, momentos del día)
-y horario para que el fondo cambie a lo largo del día."""
+"""Selector de fondos de la carpeta actual (cwd): imagen, tono (contraste, suavidad, momentos del día),
+letra del escritorio y horario para que el fondo cambie a lo largo del día."""
 import os
+import subprocess
 import sys
 import shutil
+import threading
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QSize
-from PySide6.QtGui import QPixmap, QIcon, QImage
+from PySide6.QtCore import Qt, QSize, Signal
+from PySide6.QtGui import QFont, QPixmap, QIcon, QImage
 from .window_header import WindowHeader
 from .theme_state import current_palette
 from PySide6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QListWidget, QListWidgetItem, QPushButton, QMessageBox,
-    QListView, QComboBox, QSpinBox, QFormLayout
+    QListView, QComboBox, QSpinBox, QFormLayout, QInputDialog
 )
 from . import wallpaper_schedule as schedule
+from .accessibility import FONTS, installed
+from .font_finder import NoLocalAI, ensure_font, find_font, local_model
 from .recolour import recolour
 from .tones import GROUPS, TONES, ORIGINAL, toned_wallpaper
 
@@ -101,6 +105,8 @@ def plain_icon(pixmap):
 
 # Imagen, tono y horario del fondo de la carpeta actual.
 class WallpaperPicker(QWidget):
+    font_ready = Signal(object)  # letra encontrada (str) o el error, desde el hilo de búsqueda
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle('Fondo de pantalla')
@@ -155,7 +161,25 @@ class WallpaperPicker(QWidget):
                     self.tone.addItem('   ' + tone.label, name)
         self.tone.setMaxVisibleItems(18)
         form.addRow('Tono', self.tone)
+        self.font = QComboBox(); self.font.setAccessibleName('Letra de este escritorio')
+        self.font.addItem('La del sistema (Accesibilidad)', None)
+        for family, label in FONTS:
+            if installed(family):
+                self.font.addItem(label, family)
+                self.font.setItemData(self.font.count() - 1, QFont(family), Qt.ItemDataRole.FontRole)  # muestra
+        saved_font = schedule.load(self.folder)['letra']
+        if saved_font and self.font.findData(saved_font) < 0:  # una bajada de internet o puesta a mano
+            ensure_font(saved_font); self.font.addItem(saved_font, saved_font)
+        self.font.setCurrentIndex(max(0, self.font.findData(saved_font)))
+        font_row = QHBoxLayout(); font_row.addWidget(self.font, 1)
+        self.search = QPushButton('Buscar en internet…')
+        self.search.setToolTip('Le das una página web (o un .html) y la IA local busca su letra, la descarga y la pone aquí')
+        self.search.clicked.connect(self.search_font); font_row.addWidget(self.search)
+        form.addRow('Letra', font_row)
+        self.font_ready.connect(self.font_found)
         side.addLayout(form)
+        self.font_status = QLabel(); self.font_status.setObjectName('muted'); self.font_status.setWordWrap(True)
+        side.addWidget(self.font_status)
         use = QPushButton('Usar como fondo de la carpeta'); use.clicked.connect(lambda: self._on_apply()); side.addWidget(use)
 
         heading = QLabel('POR HORAS'); heading.setObjectName('section'); side.addWidget(heading)
@@ -193,6 +217,64 @@ class WallpaperPicker(QWidget):
         if self.list_widget.count():
             self.list_widget.setCurrentRow(0)
         self.refresh_hours()
+
+    def search_font(self):
+        try:
+            model = local_model()  # se mira antes de pedir la página: sin IA no hay nada que hacer
+        except NoLocalAI:
+            self.no_local_ai(); return
+        source, ok = QInputDialog.getText(self, 'Buscar letra en internet',
+                                          'Dirección de una página web, o ruta de un archivo .html, con la letra que te gusta:')
+        if not ok or not source.strip():
+            return
+        self.search.setEnabled(False)
+        self.font_status.setText('La IA local está mirando la página y buscando su letra…')
+
+        def work():
+            try:
+                result = find_font(source, model)
+            except (NoLocalAI, OSError, ValueError) as error:
+                result = error
+            try:
+                self.font_ready.emit(result)
+            except RuntimeError:
+                pass  # Fondos se cerró antes de terminar
+        threading.Thread(target=work, daemon=True).start()
+
+    def font_found(self, result):
+        self.search.setEnabled(True)
+        if isinstance(result, NoLocalAI):
+            self.font_status.clear(); self.no_local_ai(); return
+        if isinstance(result, Exception):
+            self.font_status.setText(f'No se pudo: {result}'); return
+        ensure_font(result)
+        if self.font.findData(result) < 0:
+            self.font.addItem(result, result)
+            self.font.setItemData(self.font.count() - 1, QFont(result), Qt.ItemDataRole.FontRole)
+        self.font.setCurrentIndex(self.font.findData(result))
+        try:
+            data = schedule.load(self.folder); data['letra'] = result; schedule.save(self.folder, data)
+        except OSError as error:
+            self.font_status.setText(f'Letra «{result}» descargada, pero no se pudo guardar: {error}'); return
+        self.font_status.setText(f'Letra «{result}» descargada y puesta en este escritorio.')
+
+    def no_local_ai(self):
+        config = self.folder / schedule.CONFIG
+        box = QMessageBox(QMessageBox.Icon.Information, 'Hace falta una IA local',
+                          'Para buscar letras en internet hace falta una IA local: Ollama en marcha con algún modelo '
+                          '(por ejemplo, ollama pull qwen3:4b).\n\n'
+                          f'También puedes ponerla a mano: en {config}, añade "letra": "Nombre de la letra" '
+                          '(tiene que estar instalada).', parent=self)
+        edit = box.addButton('Abrir .fondo.json', QMessageBox.ButtonRole.ActionRole)
+        box.addButton('Cerrar', QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is edit:
+            try:
+                if not config.exists():
+                    schedule.save(self.folder, schedule.load(self.folder))  # con todas las claves, «letra» incluida
+                subprocess.Popen(['xdg-open', str(config)], start_new_session=True)
+            except OSError as error:
+                QMessageBox.warning(self, 'Error', str(error))
 
     def selected_source(self):
         """(ruta para la vista previa, ruta a copiar o None si es el fondo actual)."""
@@ -275,7 +357,8 @@ class WallpaperPicker(QWidget):
         name = self.tone.currentData() or ORIGINAL
         try:
             target = path if source is None else apply_wallpaper(source, self.folder)
-            data = schedule.load(self.folder); data['tono'] = name; schedule.save(self.folder, data)
+            data = schedule.load(self.folder); data['tono'] = name; data['letra'] = self.font.currentData()
+            schedule.save(self.folder, data)
             QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
             try:
                 toned_wallpaper(target, name)

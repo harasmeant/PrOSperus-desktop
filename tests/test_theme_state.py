@@ -5,7 +5,9 @@ import unittest
 from pathlib import Path
 
 from prosperus.appearance import Palette
-from prosperus.theme_state import current_palette, kitty_config, mako_config, publish, wob_config
+from unittest import mock
+
+from prosperus.theme_state import current_palette, fuzzel_config, kitty_config, mako_config, publish, wob_config
 
 
 class ThemeStateTest(unittest.TestCase):
@@ -37,6 +39,15 @@ class ThemeStateTest(unittest.TestCase):
         self.assertNotIn('output_mode', wob_config(colors, (0, 16)))
         # Debian 13: wob 0.14 no conoce los estilos.
         self.assertNotIn('[style.muted]', wob_config(colors, (0, 14)))
+
+    def test_desktop_font_reaches_other_programs(self):
+        colors = Palette(207); colors.font = 'Nimbus Sans'
+        text = mako_config(colors, 'font=Sans 11\n[app-name=prosperus-osd]\nfont=Sans Bold 13\n')
+        self.assertEqual(text, 'font=Nimbus Sans 11\n[app-name=prosperus-osd]\nfont=Nimbus Sans Bold 13\n')
+        self.assertIn('font=Nimbus Sans:size=12', fuzzel_config(colors))
+        with tempfile.TemporaryDirectory() as tmp, mock.patch('subprocess.run', return_value=mock.Mock(stdout='')):  # sin recargar wob ni mako
+            publish(colors, tmp, directory=Path(tmp))
+            self.assertEqual(current_palette(Path(tmp)).font, 'Nimbus Sans')
 
     def test_mako_keeps_other_lines(self):
         base = 'font=DejaVu Sans 11\nbackground-color=#1d231cee\ntext-color=#e3e8da\nborder-color=#9fc28a\n'

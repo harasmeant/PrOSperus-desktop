@@ -15,6 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from .appearance import Palette
+from .wallpaper_schedule import font_name
 
 ROLES = ('base', 'panel', 'card', 'hover', 'border', 'accent', 'text', 'muted', 'shade')
 KITTY_BASE = '/etc/xdg/kitty/kitty.conf'
@@ -34,7 +35,7 @@ def kitty_config(colors, base=KITTY_BASE):
 def fuzzel_config(colors):
     """Selector de fuzzel (historial del portapapeles) en los colores del proyecto."""
     c = lambda value, alpha='ff': value.lstrip('#') + alpha
-    return (f"[main]\nfont=sans-serif:size=12\nprompt='❯ '\nwidth=60\nlines=12\nhorizontal-pad=18\n"
+    return (f"[main]\nfont={colors.font}:size=12\nprompt='❯ '\nwidth=60\nlines=12\nhorizontal-pad=18\n"
             f"vertical-pad=14\ninner-pad=8\n\n[colors]\nbackground={c(colors.base)}\n"
             f"text={c(colors.text)}\nprompt={c(colors.accent)}\ninput={c(colors.text)}\n"
             f"match={c(colors.accent)}\nselection={c(colors.card)}\nselection-text={c(colors.text)}\n"
@@ -75,7 +76,7 @@ def swappy_config(colors, captures):
     """Editor de capturas (swappy): guarda en la carpeta de capturas y dibuja con el resalte del proyecto."""
     red, green, blue = (int(colors.accent[i:i + 2], 16) for i in (1, 3, 5))
     return (f'[Default]\nsave_dir={captures}\nsave_filename_format=Captura %Y-%m-%d %H.%M.%S.png\n'
-            'show_panel=true\nline_size=5\ntext_size=20\ntext_font=sans-serif\npaint_mode=arrow\n'
+            f'show_panel=true\nline_size=5\ntext_size=20\ntext_font={colors.font}\npaint_mode=arrow\n'
             f'early_exit=false\nfill_shape=false\ncustom_color=rgba({red},{green},{blue},1)\n')
 
 
@@ -85,7 +86,7 @@ def mako_config(colors, base_text):
                'border-color': colors.accent}
     for key, value in replace.items():
         base_text = re.sub(rf'(?m)^{key}=.*$', f'{key}={value}', base_text, count=1)
-    return base_text
+    return re.sub(r'(?m)^font=Sans\b', f'font={colors.font}', base_text)  # «Sans 11» → «<letra> 11»
 
 
 # Evitar sobrescribir archivos idénticos
@@ -127,6 +128,7 @@ def publish(colors, folder, directory=None, traits=None, wallpaper=None, project
         directory.mkdir(parents=True, exist_ok=True)
         data = {r: getattr(colors, r) for r in ROLES}
         data['traits'] = frame_traits(traits)
+        data['font'] = colors.font
         # Fondo del proyecto: la pantalla de bloqueo lo muestra desenfocado (lock_screen.py).
         data['wallpaper'] = str(wallpaper) if wallpaper else ''
         _write(directory / 'theme.json', json.dumps(data))
@@ -161,6 +163,7 @@ def current_palette(directory=None):
         value = data.get(role)
         if isinstance(value, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', value):
             setattr(palette, role, value)
+    palette.font = font_name(data.get('font')) or palette.font
     return palette
 
 

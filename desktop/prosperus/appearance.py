@@ -32,11 +32,13 @@ class Palette:
         self.muted = colour(18, 160)
         # Velo del prototipo: --pd-shade = hsl(h, s, 5%), teñido, no negro.
         self.shade = colour(45, 13)
+        # Letra del escritorio (Fondos → Letra); 'sans-serif' es la del sistema (Accesibilidad → Letra).
+        self.font = 'sans-serif'
 
     # Devuelve hoja de estilos CSS lista para aplicar
     def css(self):
         return f"""
-        QWidget {{ background: transparent; color: {self.text}; font-family: 'sans-serif'; font-size: 13px; }}
+        QWidget {{ background: transparent; color: {self.text}; font-family: '{self.font}'; font-size: 13px; }}
         QMainWindow, QDialog {{ background: {self.base}; }}
         QPushButton {{ background: {self.card}; border: 1px solid {self.border}; border-radius: 12px;
                        padding: 10px 18px; text-align: left; }}
@@ -137,6 +139,18 @@ def speak_spanish(app):
 
 # Devuelve la Palette adecuada: con un tono elegido, la suya; si no, el tono del fondo; si no, HUES o hash del nombre
 def palette_for(vault, folder, minute=None):
+    """Colores y letra del escritorio de la carpeta."""
+    from .wallpaper_schedule import load
+    palette = hue_palette(vault, folder, minute)
+    owner, _ = wallpaper_owner(vault, folder)
+    letra = load(owner)['letra'] if owner else None
+    if letra:
+        from .font_finder import ensure_font
+        ensure_font(letra); palette.font = letra
+    return palette
+
+
+def hue_palette(vault, folder, minute=None):
     folder = vault.checked(folder)
     previous, current, mix, tone_name = wallpaper_scene(vault, folder, minute)
     from .tones import tone

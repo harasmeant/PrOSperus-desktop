@@ -2,13 +2,15 @@
 """Fondos por horas: cada proyecto puede cambiar de imagen y de tono a lo largo del día, fundiendo
 suavemente de una a otra. Se guarda en «.fondo.json» dentro de la carpeta que tiene el fondo:
 
-    {"tono": "fondo", "fundido": 30,
+    {"tono": "fondo", "fundido": 30, "letra": "Atkinson Hyperlegible",
      "horas": [{"hora": 7, "imagen": "wallpaper-07.jpg", "tono": "amanecer"},
                {"hora": 19, "imagen": null, "tono": "atardecer"}]}
 
-«imagen» es un archivo de esa carpeta; null es el fondo de siempre (wallpaper.*)."""
+«imagen» es un archivo de esa carpeta; null es el fondo de siempre (wallpaper.*).
+«letra» es la del escritorio; sin ella (o null), la del sistema."""
 import json
 import os
+import re
 from pathlib import Path
 
 CONFIG = '.fondo.json'
@@ -38,7 +40,13 @@ def load(folder):
         hours.append({'hora': entry['hora'], 'imagen': image, 'tono': str(entry.get('tono') or 'fondo')})
     fade = data.get('fundido', DEFAULT_FADE)
     fade = max(0, min(MAX_FADE, fade)) if isinstance(fade, int) else DEFAULT_FADE
-    return {'tono': str(data.get('tono') or 'fondo'), 'fundido': fade, 'horas': sorted(hours, key=lambda e: e['hora'])}
+    return {'tono': str(data.get('tono') or 'fondo'), 'fundido': fade, 'horas': sorted(hours, key=lambda e: e['hora']),
+            'letra': font_name(data.get('letra'))}
+
+
+def font_name(value):
+    """Nombre de letra que se puede poner tal cual en CSS de Qt y en configuraciones (mako, fuzzel); si no, None."""
+    return value if isinstance(value, str) and re.fullmatch(r"\w[\w .-]{0,59}", value) else None
 
 
 def save(folder, data):
