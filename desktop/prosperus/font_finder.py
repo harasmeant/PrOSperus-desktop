@@ -7,7 +7,9 @@ a lo que diga). Las letras van a ~/.local/share/fonts/prosperus/<letra>/."""
 import json
 import os
 import re
+import shutil
 import subprocess
+import time
 import urllib.parse
 import urllib.request
 from collections import Counter
@@ -45,6 +47,27 @@ def local_model():
         raise NoLocalAI('Ollama no tiene ningún modelo')
     wanted = os.environ.get('PROSPERUS_IA_MODELO')
     return wanted if wanted in models else models[0]
+
+
+def start_ollama(wait=30):
+    """Arranca el servicio de Ollama (sudo pide la contraseña en una ventana) y espera a que responda."""
+    from .installer import ASKPASS
+    if not shutil.which('ollama'):
+        raise NoLocalAI('Ollama no está instalado')
+    env = {**os.environ, 'SUDO_ASKPASS': os.environ.get('SUDO_ASKPASS', ASKPASS)}
+    try:
+        started = subprocess.run(['sudo', '-A', 'systemctl', 'start', 'ollama'], env=env,
+                                 capture_output=True, timeout=120).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        started = False
+    if not started:
+        raise NoLocalAI('No se pudo arrancar Ollama (¿se canceló la contraseña?)')
+    for _ in range(wait):  # el servicio tarda un poco en escuchar
+        try:
+            return local_model()
+        except NoLocalAI:
+            time.sleep(1)
+    return local_model()
 
 
 def read_page(source):

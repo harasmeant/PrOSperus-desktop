@@ -134,6 +134,17 @@ class ManagerDropTest(unittest.TestCase):
         saved, _ = self.drop_at(12, (own.x + own.width / 2, own.y + own.height / 2))
         self.assertEqual(saved[0].order, (11, 12, 13))
 
+    def test_dialog_born_floating_stays_out_of_the_pattern(self):
+        from prosperus.window_manager import WindowManager
+        manager, saved = WindowManager(), []
+        with patch('prosperus.window_manager.load_arrangement', return_value=Arrangement((11, 12, 13))), \
+             patch('prosperus.window_manager.save_arrangement', side_effect=lambda a, *_: saved.append(a)), \
+             patch.object(manager, 'place') as place:
+            manager._handle_event({'change': 'new', 'container': {'id': 13, 'type': 'floating_con', 'app_id': 'inkscape'}})
+        place.assert_not_called()
+        self.assertIn(13, saved[0].loose)
+        self.assertNotIn(13, dict(targets(self.TREE, self.WORKSPACES, 'DP-1', LayoutOptions(), saved[0])))
+
     def test_loose_window_dropped_joins_the_pattern(self):
         left = self.slot(11)
         saved, _ = self.drop_at(12, (left.x + 10, left.y + 10), Arrangement((11, 13), frozenset({12})))

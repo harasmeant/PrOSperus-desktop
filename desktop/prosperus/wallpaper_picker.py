@@ -2,6 +2,7 @@
 """Selector de fondos de la carpeta actual (cwd): imagen, tono (contraste, suavidad, momentos del día),
 letra del escritorio y horario para que el fondo cambie a lo largo del día."""
 import os
+import shutil
 import subprocess
 import sys
 import shutil
@@ -19,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 from . import wallpaper_schedule as schedule
 from .accessibility import FONTS, installed
-from .font_finder import NoLocalAI, ensure_font, find_font, local_model
+from .font_finder import NoLocalAI, ensure_font, find_font, local_model, start_ollama
 from .recolour import recolour
 from .tones import GROUPS, TONES, ORIGINAL, toned_wallpaper
 
@@ -222,17 +223,20 @@ class WallpaperPicker(QWidget):
         try:
             model = local_model()  # se mira antes de pedir la página: sin IA no hay nada que hacer
         except NoLocalAI:
-            self.no_local_ai(); return
+            if not shutil.which('ollama'):
+                self.no_local_ai(); return
+            model = None  # instalada pero parada: se arranca en el hilo, con la contraseña en una ventana
         source, ok = QInputDialog.getText(self, 'Buscar letra en internet',
                                           'Dirección de una página web, o ruta de un archivo .html, con la letra que te gusta:')
         if not ok or not source.strip():
             return
         self.search.setEnabled(False)
-        self.font_status.setText('La IA local está mirando la página y buscando su letra…')
+        self.font_status.setText('La IA local está mirando la página y buscando su letra…' if model else
+                                 'Arrancando la IA local: te pedirá la contraseña de administrador…')
 
         def work():
             try:
-                result = find_font(source, model)
+                result = find_font(source, model or start_ollama())
             except (NoLocalAI, OSError, ValueError) as error:
                 result = error
             try:
@@ -261,7 +265,7 @@ class WallpaperPicker(QWidget):
     def no_local_ai(self):
         config = self.folder / schedule.CONFIG
         box = QMessageBox(QMessageBox.Icon.Information, 'Hace falta una IA local',
-                          'Para buscar letras en internet hace falta una IA local: Ollama en marcha con algún modelo '
+                          'Para buscar letras en internet hace falta una IA local: Ollama instalado y con algún modelo '
                           '(por ejemplo, ollama pull qwen3:4b).\n\n'
                           f'También puedes ponerla a mano: en {config}, añade "letra": "Nombre de la letra" '
                           '(tiene que estar instalada).', parent=self)

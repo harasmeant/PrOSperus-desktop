@@ -302,6 +302,9 @@ class WindowManager(QObject):
             return
         if change == 'new':
             if c.get('type') == 'floating_con':
+                # Sway hace flotar al abrirse los diálogos (con ventana padre, tamaño fijo o tipo diálogo en X11):
+                # se quedan libres encima, y al reorganizar no entran en el patrón.
+                self.leave_loose(c['id'])
                 return
             self.place(c['id'])
             self.refresh()
@@ -313,6 +316,11 @@ class WindowManager(QObject):
             self.refresh()
         elif change == 'focus':
             self.focused.emit(c['id'])
+
+    @staticmethod
+    def leave_loose(con_id):
+        arrangement = load_arrangement()
+        save_arrangement(arrangement.release(con_id, arrangement.order))
 
     # Corrige tamaños iniciales de ventanas recién creadas
     def place(self, con_id):

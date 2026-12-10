@@ -47,6 +47,22 @@ class FontFinderTests(unittest.TestCase):
                 font_finder.find_font('https://ejemplo.org')
             read.assert_not_called()
 
+    def test_start_ollama_asks_password_and_waits(self):
+        with mock.patch.object(font_finder.shutil, 'which', return_value='/usr/local/bin/ollama'), \
+                mock.patch.object(font_finder.subprocess, 'run', return_value=mock.Mock(returncode=0)) as run, \
+                mock.patch.object(font_finder, 'local_model', side_effect=[font_finder.NoLocalAI('aún no'), 'qwen3:4b']), \
+                mock.patch.object(font_finder.time, 'sleep'):
+            self.assertEqual(font_finder.start_ollama(), 'qwen3:4b')
+        self.assertEqual(run.call_args[0][0], ['sudo', '-A', 'systemctl', 'start', 'ollama'])
+        self.assertIn('SUDO_ASKPASS', run.call_args[1]['env'])
+        with mock.patch.object(font_finder.shutil, 'which', return_value='/usr/local/bin/ollama'), \
+                mock.patch.object(font_finder.subprocess, 'run', return_value=mock.Mock(returncode=1)):
+            with self.assertRaises(font_finder.NoLocalAI):  # contraseña cancelada
+                font_finder.start_ollama()
+        with mock.patch.object(font_finder.shutil, 'which', return_value=None):
+            with self.assertRaises(font_finder.NoLocalAI):
+                font_finder.start_ollama()
+
     def test_download_only_takes_ttf_from_google(self):
         css = ("src: url(https://fonts.gstatic.com/s/a/v1/a.ttf) format('truetype');\n"
                "src: url(https://malo.example/b.ttf) format('truetype');")
