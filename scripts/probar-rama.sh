@@ -5,13 +5,13 @@
 # reinicia solo la interfaz con ese código. Tus proyectos son los de siempre.
 #
 # Probar (desde una terminal de PrOSperus, Super+Intro):
-#   curl -fsSL https://raw.githubusercontent.com/harasmeant/PrOSperus-desktop/panel-proyectos-iconos/scripts/probar-rama.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/harasmeant/PrOSperus-desktop/main/scripts/probar-rama.sh | sh
 # Volver a la versión instalada (o simplemente cerrar sesión o reiniciar):
-#   curl -fsSL https://raw.githubusercontent.com/harasmeant/PrOSperus-desktop/panel-proyectos-iconos/scripts/probar-rama.sh | sh -s -- volver
+#   curl -fsSL https://raw.githubusercontent.com/harasmeant/PrOSperus-desktop/main/scripts/probar-rama.sh | sh -s -- volver
 # Otra rama: PROSPERUS_RAMA=nombre-de-rama antes de «sh».
 set -eu
 
-rama=${PROSPERUS_RAMA:-panel-proyectos-iconos}
+rama=${PROSPERUS_RAMA:-main}
 dir=${XDG_CACHE_HOME:-$HOME/.cache}/prosperus-prueba
 bucle=$dir/prosperus-prueba-bucle
 
