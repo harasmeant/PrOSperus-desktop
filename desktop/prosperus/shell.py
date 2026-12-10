@@ -1740,9 +1740,12 @@ class Desktop(QMainWindow):
 
     def switch_windows(self, direction):
         """Alt+Tab: aplicaciones y notas del proyecto, minimizadas incluidas; la última usada primero."""
-        items = [{'kind': 'app', 'id': w['id'], 'name': w['name'], 'hidden': w['hidden']} for w in self.app_windows]
-        items += [{'kind': 'note', 'path': p.path, 'name': p.path.stem, 'hidden': p.minimized}
-                  for p in self.panels.values() if p.project == self.folder]
+        other = self.windows.other_screen_windows()   # en otra pantalla: solo lo de esa pantalla
+        items = [{'kind': 'app', 'id': w['id'], 'name': w['name'], 'hidden': w['hidden']}
+                 for w in (self.app_windows if other is None else other)]
+        if other is None:
+            items += [{'kind': 'note', 'path': p.path, 'name': p.path.stem, 'hidden': p.minimized}
+                      for p in self.panels.values() if p.project == self.folder]
         key = lambda item: ('app', item['id']) if item['kind'] == 'app' else ('note', item['path'])
         items.sort(key=lambda item: -self.recent.get(key(item), 0))
         self.switcher.step(items, direction, self.colors)

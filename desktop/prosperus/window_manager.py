@@ -107,6 +107,13 @@ def slot_under(point, placements):
     return min(placements, key=lambda p: math.dist(point, (p[1].x + p[1].width / 2, p[1].y + p[1].height / 2)))[0]
 
 
+def is_app(n):
+    """Ventana de una aplicación (no el escritorio ni sus paneles)."""
+    return (n.get('type') in ('con', 'floating_con') and (n.get('app_id') or n.get('window'))
+            and n.get('app_id') not in SHELL_IDS
+            and (n.get('window_properties') or {}).get('class') != DESKTOP_ID)
+
+
 def other_outputs(outputs, main):
     """Pantallas activas distintas de la del escritorio, en el orden de Sway."""
     return [output['name'] for output in outputs if output['name'] != main and output.get('active')]
@@ -416,12 +423,23 @@ class WindowManager(QObject):
         for ws in walk(tree if tree is not None else request(4)):
             if ws.get('type') != 'workspace' or ws.get('name') not in (self.workspace, self._hidden()):
                 continue
-            for n in walk(ws):
-                if (n.get('type') in ('con', 'floating_con') and (n.get('app_id') or n.get('window'))
-                        and n.get('app_id') not in SHELL_IDS
-                        and (n.get('window_properties') or {}).get('class') != DESKTOP_ID):
-                    found.append((n, ws.get('name') == self._hidden()))
+            found += [(n, ws.get('name') == self._hidden()) for n in walk(ws) if is_app(n)]
         return found
+
+    def other_screen_windows(self):
+        """Alt+Tab con el foco en otra pantalla: las aplicaciones de ese espacio. None si el foco
+        está en el espacio del proyecto (el del escritorio)."""
+        if not self.available:
+            return None
+        try:
+            name = next(w['name'] for w in request(1) if w.get('focused'))
+            if name in (self.workspace, self._hidden()):
+                return None
+            ws = next(n for n in walk(request(4)) if n.get('type') == 'workspace' and n.get('name') == name)
+        except (OSError, ValueError, KeyError, StopIteration):
+            return None
+        return [{'id': n['id'], 'name': n.get('name') or n.get('app_id') or 'Aplicación', 'hidden': False}
+                for n in walk(ws) if is_app(n)]
 
     # Actualiza lista de ventanas y emite cambios
     def refresh(self):

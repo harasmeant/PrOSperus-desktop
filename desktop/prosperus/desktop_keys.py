@@ -25,7 +25,7 @@ SHORTCUT_HELP = '''# Manejar PrOSperus
 - **Ctrl+Tab / Ctrl+Mayús+Tab:** siguiente/anterior nota abierta del proyecto.
 - **Flechas:** en el mapa, seleccionar la carpeta o nota más cercana en esa dirección. **Intro** abre. **Tab / Mayús+Tab:** siguiente/anterior control. **Espacio** activa el botón enfocado.
 - **Super+Tab / Super+Mayús+Tab:** pasar al proyecto siguiente/anterior, también con una aplicación delante.
-- **Alt+Tab / Alt+Mayús+Tab:** cambiar de ventana. Enseña las aplicaciones y notas abiertas del proyecto, minimizadas incluidas, con la última usada primero; al soltar Alt se abre la elegida (también Intro o clic; Esc cancela).
+- **Alt+Tab / Alt+Mayús+Tab:** cambiar de ventana. Enseña las aplicaciones y notas abiertas del proyecto, minimizadas incluidas, con la última usada primero (en una pantalla secundaria, solo las aplicaciones de esa pantalla); al soltar Alt se abre la elegida (también Intro o clic; Esc cancela).
 - **Tab** dentro de una nota, del tarjetero o del panel Sistema recorre solo sus controles.
 - **Mayús+F10 / Menú:** menú contextual del mapa o de la lista de archivos.
 - **F1:** esta ayuda. **F5 / Ctrl+R:** actualizar. **F11:** pantalla completa.

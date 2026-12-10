@@ -48,3 +48,17 @@ class SwitcherTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class OtherScreenTests(unittest.TestCase):
+    def test_alt_tab_on_a_secondary_screen_lists_only_its_apps(self):
+        from unittest import mock
+        from prosperus import window_manager as wm
+        tree = {'nodes': [
+            {'type': 'workspace', 'name': 'Casa', 'nodes': [{'type': 'con', 'id': 1, 'app_id': 'firefox', 'name': 'Web'}]},
+            {'type': 'workspace', 'name': '2', 'nodes': [{'type': 'con', 'id': 2, 'app_id': 'foot', 'name': 'Consola'}]}]}
+        manager = wm.WindowManager(); manager.available = True; manager.workspace = 'Casa'
+        for focused, expected in (('2', [{'id': 2, 'name': 'Consola', 'hidden': False}]), ('Casa', None)):
+            spaces = [{'name': 'Casa', 'focused': focused == 'Casa'}, {'name': '2', 'focused': focused == '2'}]
+            with mock.patch.object(wm, 'request', lambda kind, *a: tree if kind == 4 else spaces):
+                self.assertEqual(manager.other_screen_windows(), expected)
