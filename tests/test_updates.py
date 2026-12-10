@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 import tempfile
 import time
 import unittest
@@ -52,7 +53,7 @@ class UpdatesDialogTests(unittest.TestCase):
         self.assertEqual(sorted(dialog.exclusions()), ['desktop/prosperus/model.py', 'image/rootfs/etc/sway'])
         dialog.config = {'rama': 'main', 'excluir': dialog.exclusions()}; updates.save_config(dialog.config)
         script = dialog.command()[-1]
-        self.assertIn('sudo prosperus-actualizar --rama main', script)
+        self.assertIn('sudo -A prosperus-actualizar --rama main', script)  # contraseña en ventana
         self.assertIn('--excluir image/rootfs/etc/sway', script)
         self.assertIn('flatpak update', script)
         self.assertNotIn('pkill', script)  # cambia Sway: hay que cerrar sesión
@@ -75,6 +76,25 @@ class UpdatesDialogTests(unittest.TestCase):
         dialog.result['changed'] = {'desktop/prosperus/shell.py', 'image/rootfs/usr/bin/prosperus'}
         self.assertIn(updates.RESTART_DESKTOP, dialog.command()[-1])
         self.assertNotIn(updates.RESTART_DESKTOP, dialog.command(force=True)[-1])
+
+    def test_undo_reinstalls_the_previous_version(self):
+        dialog = self.open()
+        self.assertIn('sudo -A prosperus-actualizar --deshacer', dialog.command(undo=True)[-1])
+
+    def test_notice_once_per_version_and_only_if_newer(self):
+        with tempfile.TemporaryDirectory() as state, \
+                mock.patch.object(updates, 'state_dir', return_value=Path(state)), \
+                mock.patch.object(updates, 'github', return_value={'sha': 'b' * 40}), \
+                mock.patch.object(updates.subprocess, 'run', return_value=mock.Mock(stdout='default\n')) as notify:
+            notice = updates.UpdateNotice.__new__(updates.UpdateNotice)  # sin hilo ni escritorio
+            notice.open = mock.Mock()
+            with mock.patch.object(updates.UpdatesDialog, 'read_installed', return_value='b' * 40):
+                notice.check(0)
+            notify.assert_not_called()  # al día
+            with mock.patch.object(updates.UpdatesDialog, 'read_installed', return_value='a' * 40):
+                notice.check(0); notice.check(0)
+            self.assertEqual(notify.call_count, 1)  # una vez por versión
+            notice.open.emit.assert_called_once()  # pulsar el aviso abre el diálogo
 
     def test_is_excluded_matches_folders_not_prefixes(self):
         self.assertTrue(updates.is_excluded('image/rootfs/etc/sway/a', ['image/rootfs/etc/sway']))

@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Actualiza el escritorio PrOSperus desde GitHub si la rama publicada tiene otro commit que el instalado.
 # Copia lo mismo que la receta de la ISO: desktop/prosperus y image/rootfs (sin lo propio de cada equipo).
-# Uso: prosperus-actualizar [--rama RAMA] [--excluir RUTA]... [--forzar]
+# Uso: prosperus-actualizar [--rama RAMA] [--excluir RUTA]... [--forzar] | --deshacer
 #   RUTA, relativa al repositorio (desktop/prosperus/… o image/rootfs/…): archivo o carpeta que se deja como está.
 #   --forzar copia aunque el commit sea el instalado. El diálogo Actualizar del escritorio lo llama así.
+#   --deshacer vuelve a instalar el commit que había antes de la última actualización (commit.anterior).
 # shortcut: no instala paquetes nuevos de apt que pida el código; si los hay, hay que añadirlos a mano.
 set -euo pipefail
 
@@ -15,11 +16,12 @@ LIB=/usr/lib/prosperus
 main() {
     umask 022
     [ "$(id -u)" -eq 0 ] || exec sudo "$0" "$@"
-    BRANCH=main; FORCE=; KEEP_LIB=(); KEEP_ROOT=()
+    BRANCH=main; FORCE=; UNDO=; KEEP_LIB=(); KEEP_ROOT=()
     while [ $# -gt 0 ]; do
         case $1 in
             --rama) BRANCH=$2; shift 2 ;;
             --forzar) FORCE=1; shift ;;
+            --deshacer) UNDO=1; FORCE=1; shift ;;
             --excluir)
                 [[ $2 != *..* ]] || { echo "Ruta no válida: $2"; exit 2; }
                 case $2 in
@@ -32,15 +34,21 @@ main() {
         esac
     done
     [[ $BRANCH =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "Rama no válida: $BRANCH"; exit 2; }
-    remote=$(curl -fsSL --max-time 20 -H 'Accept: application/vnd.github.sha' \
-        "https://api.github.com/repos/$REPO/commits/$BRANCH") || { echo "No se pudo consultar GitHub (¿hay red?)."; exit 1; }
+    if [ -n "$UNDO" ]; then
+        remote=$(cat "$STAMP.anterior" 2>/dev/null) || { echo 'No hay ninguna versión anterior guardada.'; exit 1; }
+        BRANCH="versión anterior"
+    else
+        remote=$(curl -fsSL --max-time 20 -H 'Accept: application/vnd.github.sha' \
+            "https://api.github.com/repos/$REPO/commits/$BRANCH") || { echo "No se pudo consultar GitHub (¿hay red?)."; exit 1; }
+    fi
     [[ $remote =~ ^[0-9a-f]{40}$ ]] || { echo "Respuesta inesperada de GitHub: $remote"; exit 1; }
     installed=$(cat "$STAMP" 2>/dev/null || echo desconocida)
     echo "PrOSperus instalado: ${installed:0:7} · GitHub ($BRANCH): ${remote:0:7}"
     if [ "$installed" = "$remote" ] && [ -z "$FORCE" ]; then echo 'PrOSperus ya está al día.'; return 0; fi
 
     work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
-    curl -fsSL --max-time 300 -o "$work/src.tar.gz" "https://codeload.github.com/$REPO/tar.gz/$remote"
+    curl -fsSL --max-time 300 -o "$work/src.tar.gz" "https://codeload.github.com/$REPO/tar.gz/$remote" \
+        || { echo "No se pudo descargar ${remote:0:7} de GitHub (¿hay red?, ¿existe ese commit?)."; exit 1; }
     tar -tzf "$work/src.tar.gz" >/dev/null  # descarga entera antes de tocar nada
 
     # El código va a un directorio nuevo y se cambia de golpe: así no quedan módulos borrados ni mitades.
@@ -64,6 +72,8 @@ main() {
         --exclude='*/etc/vconsole.conf' --exclude='*/etc/sudoers.d/*' "${KEEP_ROOT[@]}" '*/image/rootfs/'
     chmod 0755 /usr/bin/prosperus* /usr/libexec/prosperus*
     command -v dconf >/dev/null && dconf update || true  # valores por defecto de GTK (/etc/dconf/db/local.d)
+    # La de antes, para «Volver a la versión anterior» (deshacer dos veces vuelve a la nueva).
+    [[ $installed =~ ^[0-9a-f]{40}$ ]] && [ "$installed" != "$remote" ] && echo "$installed" > "$STAMP.anterior"
     echo "$remote" > "$STAMP"
     echo "PrOSperus actualizado a ${remote:0:7}. Cierra sesión y vuelve a entrar para usarlo."
 }

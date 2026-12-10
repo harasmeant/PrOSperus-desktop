@@ -8,7 +8,7 @@ import sys
 from PySide6.QtWidgets import QApplication, QInputDialog, QLineEdit
 
 TITLE = 'Contraseña de administrador'
-TEXT = 'Instalar programas necesita tu contraseña.\nEs la misma con la que desbloqueas la sesión.'
+TEXT = 'PrOSperus necesita tu contraseña de administrador.\nEs la misma con la que desbloqueas la sesión.'
 
 
 def main(argv=None):

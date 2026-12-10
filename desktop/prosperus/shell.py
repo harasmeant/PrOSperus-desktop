@@ -2350,6 +2350,8 @@ def main():
     desktop.windows.start()
     if desktop.system_session:
         QTimer.singleShot(1500, desktop.offer_drivers)
+        from .updates import UpdateNotice
+        desktop.update_notice = UpdateNotice(desktop)
     if args.screenshot:
         def capture():
             desktop.grab().save(str(args.screenshot)); app.quit()

@@ -9,6 +9,7 @@ import os
 import shlex
 import subprocess
 import threading
+import time
 import urllib.request
 from pathlib import Path
 
@@ -19,9 +20,12 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabe
 
 from . import distro
 from .driver_assistant import terminal_command
+from .installer import ASKPASS
+from .theme_state import state_dir
 
 REPO = 'harasmeant/PrOSperus-desktop'
 INSTALLED = Path('/usr/share/prosperus/commit')
+PREVIOUS = Path('/usr/share/prosperus/commit.anterior')  # lo escribe prosperus-actualizar
 PARTS = ('desktop/prosperus/', 'image/rootfs/')  # lo que copia prosperus-actualizar
 # Cambios que se usan con solo reiniciar el escritorio; lo demás (Sway, /etc…) pide cerrar sesión.
 RESTART_ENOUGH = ('desktop/prosperus/', 'image/rootfs/usr/bin/', 'image/rootfs/usr/libexec/')
@@ -113,7 +117,12 @@ class UpdatesDialog(QDialog):
         self.tree = QTreeWidget(); self.tree.setHeaderHidden(True); self.tree.setAccessibleName('Archivos que se actualizan')
         advanced.addWidget(self.tree, 1)
         self.force = QPushButton('Reinstalar todo'); self.force.setToolTip('Copia la rama entera aunque el commit sea el instalado')
-        self.force.clicked.connect(lambda: self.run(force=True)); advanced.addWidget(self.force, 0, Qt.AlignmentFlag.AlignLeft)
+        self.force.clicked.connect(lambda: self.run(force=True))
+        self.undo = QPushButton('Volver a la versión anterior')
+        self.undo.setToolTip('Reinstala la versión que había antes de la última actualización (hace falta Internet)')
+        self.undo.clicked.connect(lambda: self.run(undo=True)); self.undo.setVisible(PREVIOUS.is_file())
+        tools = QHBoxLayout(); tools.addWidget(self.force); tools.addWidget(self.undo); tools.addStretch()
+        advanced.addLayout(tools)
         self.advanced.hide(); layout.addWidget(self.advanced, 2)
 
         buttons = QHBoxLayout()
@@ -223,8 +232,12 @@ class UpdatesDialog(QDialog):
             walk(root.child(i))
         return found
 
-    def command(self, force=False):
-        argv = ['sudo', 'prosperus-actualizar', '--rama', self.branch.currentText()]
+    def command(self, force=False, undo=False):
+        if undo:
+            return terminal_command(['sudo -A prosperus-actualizar --deshacer'], 'PrOSperus · Volver a la versión anterior',
+                                    'Listo. Cierra sesión y vuelve a entrar para usar la versión anterior.')
+        # -A: la contraseña en una ventana (prosperus-askpass); los sudo de después la reutilizan.
+        argv = ['sudo', '-A', 'prosperus-actualizar', '--rama', self.branch.currentText()]
         argv += [a for path in self.config['excluir'] for a in ('--excluir', path)] + (['--forzar'] if force else [])
         commands = [shlex.join(argv)]
         if self.system.isChecked():
@@ -236,11 +249,57 @@ class UpdatesDialog(QDialog):
                                 'Listo. Si cambió el núcleo o la gráfica, reinicia el equipo.',
                                 then=('reiniciar el escritorio y usar la versión nueva', RESTART_DESKTOP))
 
-    def run(self, force=False):
-        self.config = {'rama': self.branch.currentText(), 'excluir': self.exclusions()}
-        save_config(self.config)
+    def run(self, force=False, undo=False):
+        if not undo:
+            self.config = {'rama': self.branch.currentText(), 'excluir': self.exclusions()}
+            save_config(self.config)
         try:
-            subprocess.Popen(self.command(force), start_new_session=True)
+            subprocess.Popen(self.command(force, undo), start_new_session=True,
+                             env={**os.environ, 'SUDO_ASKPASS': os.environ.get('SUDO_ASKPASS', ASKPASS)})
             self.accept()
         except OSError as error:
             self.say('No se pudo abrir la consola: ' + str(error))
+
+
+class UpdateNotice(QObject):
+    """Al empezar la sesión mira en segundo plano si hay versión nueva y avisa con una notificación,
+    una vez por versión y sesión. Pulsar la notificación abre el diálogo."""
+    open = Signal()
+
+    def __init__(self, shell, delay=90):
+        super().__init__(shell)
+        self.open.connect(lambda: self.show(shell))
+        threading.Thread(target=self.check, args=(delay,), daemon=True).start()
+
+    @staticmethod
+    def show(shell):
+        from .shell import show_dialog
+        show_dialog(UpdatesDialog(shell))
+
+    def check(self, delay):
+        time.sleep(delay)  # que no compita con el arranque del escritorio
+        installed = UpdatesDialog.read_installed()
+        try:
+            remote = github('/commits/' + load_config()['rama'])['sha']
+        except (OSError, ValueError, KeyError, TypeError):
+            return  # sin red: ya avisará otro día
+        directory = state_dir()
+        seen = directory / 'novedades-avisadas' if directory else None
+        if not installed or remote == installed or (seen and seen.is_file() and seen.read_text().strip() == remote):
+            return
+        try:
+            if seen:
+                seen.write_text(remote)  # el escritorio se reinicia al actualizar: no repetir el aviso
+        except OSError:
+            pass
+        try:
+            answer = subprocess.run(['notify-send', '--app-name=PrOSperus', '--action=default=Ver novedades', '--wait',
+                                     'Hay una versión nueva de PrOSperus', 'Pulsa aquí para ver qué trae y actualizar.'],
+                                    capture_output=True, text=True).stdout.strip()
+        except OSError:
+            return
+        if answer == 'default':
+            try:
+                self.open.emit()
+            except RuntimeError:
+                pass  # el escritorio se cerró mientras tanto
