@@ -24,7 +24,7 @@ class SwitcherTile(QPushButton):
         p.setBrush(QColor(self.colors.hover if self.current else self.colors.card))
         p.setPen(QPen(QColor(self.colors.accent if self.current else self.colors.border), 3 if self.current else 1))
         p.drawRoundedRect(QRectF(self.rect()).adjusted(2, 2, -2, -2), 12, 12)
-        font = QFont('DejaVu Sans', 10, QFont.Weight.Bold)
+        font = QFont('sans-serif', 10, QFont.Weight.Bold)
         p.setFont(font)
         p.setPen(QColor(self.colors.text))
         name = p.fontMetrics().elidedText(self.item['name'], Qt.TextElideMode.ElideRight, self.width() - 20)

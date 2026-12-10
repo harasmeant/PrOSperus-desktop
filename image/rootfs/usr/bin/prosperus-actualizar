@@ -63,6 +63,7 @@ main() {
         --exclude='*/etc/fstab' --exclude='*/etc/hostname' --exclude='*/etc/locale.conf' \
         --exclude='*/etc/vconsole.conf' --exclude='*/etc/sudoers.d/*' "${KEEP_ROOT[@]}" '*/image/rootfs/'
     chmod 0755 /usr/bin/prosperus* /usr/libexec/prosperus*
+    command -v dconf >/dev/null && dconf update || true  # valores por defecto de GTK (/etc/dconf/db/local.d)
     echo "$remote" > "$STAMP"
     echo "PrOSperus actualizado a ${remote:0:7}. Cierra sesión y vuelve a entrar para usarlo."
 }

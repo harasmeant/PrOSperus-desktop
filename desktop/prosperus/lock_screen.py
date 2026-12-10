@@ -42,7 +42,7 @@ def swaylock_command(colors, image=None):
     # Sin --ignore-empty-password: el usuario Live no tiene contraseña e Intro desbloquea;
     # si se pone una con passwd, la pide.
     argv = ['swaylock', '--daemonize', '--show-failed-attempts',
-            '--indicator-radius', '90', '--indicator-thickness', '8', '--font', 'DejaVu Sans',
+            '--indicator-radius', '90', '--indicator-thickness', '8', '--font', 'sans-serif',
             '--color', hexa(colors.base),
             '--inside-color', hexa(colors.base, 'aa'), '--ring-color', hexa(colors.border),
             '--key-hl-color', hexa(colors.accent), '--bs-hl-color', 'cc7870ff',

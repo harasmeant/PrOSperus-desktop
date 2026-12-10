@@ -34,7 +34,7 @@ def kitty_config(colors, base=KITTY_BASE):
 def fuzzel_config(colors):
     """Selector de fuzzel (historial del portapapeles) en los colores del proyecto."""
     c = lambda value, alpha='ff': value.lstrip('#') + alpha
-    return (f"[main]\nfont=DejaVu Sans:size=12\nprompt='❯ '\nwidth=60\nlines=12\nhorizontal-pad=18\n"
+    return (f"[main]\nfont=sans-serif:size=12\nprompt='❯ '\nwidth=60\nlines=12\nhorizontal-pad=18\n"
             f"vertical-pad=14\ninner-pad=8\n\n[colors]\nbackground={c(colors.base)}\n"
             f"text={c(colors.text)}\nprompt={c(colors.accent)}\ninput={c(colors.text)}\n"
             f"match={c(colors.accent)}\nselection={c(colors.card)}\nselection-text={c(colors.text)}\n"
@@ -75,7 +75,7 @@ def swappy_config(colors, captures):
     """Editor de capturas (swappy): guarda en la carpeta de capturas y dibuja con el resalte del proyecto."""
     red, green, blue = (int(colors.accent[i:i + 2], 16) for i in (1, 3, 5))
     return (f'[Default]\nsave_dir={captures}\nsave_filename_format=Captura %Y-%m-%d %H.%M.%S.png\n'
-            'show_panel=true\nline_size=5\ntext_size=20\ntext_font=DejaVu Sans\npaint_mode=arrow\n'
+            'show_panel=true\nline_size=5\ntext_size=20\ntext_font=sans-serif\npaint_mode=arrow\n'
             f'early_exit=false\nfill_shape=false\ncustom_color=rgba({red},{green},{blue},1)\n')
 
 

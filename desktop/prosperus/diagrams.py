@@ -58,8 +58,8 @@ def mermaid_config(colors):
     """Configuración de mermaid con los colores de la nota (tema «base», claro u oscuro)."""
     dark = QColor(colors.card).lightness() < 128
     return {'startOnLoad': False, 'securityLevel': 'strict', 'theme': 'base', 'htmlLabels': False,
-            'flowchart': {'htmlLabels': False}, 'fontFamily': 'DejaVu Sans',
-            'themeVariables': {'darkMode': dark, 'background': colors.card, 'fontFamily': 'DejaVu Sans',
+            'flowchart': {'htmlLabels': False}, 'fontFamily': 'sans-serif',
+            'themeVariables': {'darkMode': dark, 'background': colors.card, 'fontFamily': 'sans-serif',
                                'primaryColor': colors.hover, 'primaryTextColor': colors.text,
                                'primaryBorderColor': colors.accent, 'secondaryColor': colors.panel,
                                'tertiaryColor': colors.card, 'lineColor': colors.muted, 'textColor': colors.text,

@@ -1,11 +1,21 @@
 """User preferences shared by native widgets and the painted desktop."""
 # SPDX-License-Identifier: GPL-3.0-only
 from dataclasses import dataclass
+import os
+from pathlib import Path
 import re
+from xml.sax.saxutils import escape
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout,
                               QLabel, QPushButton, QVBoxLayout)
+
+
+def installed(family):
+    """Exacto: hasFamily da por buena una letra que solo nombra alguna regla de fontconfig.
+    Qt añade «[fundición]» cuando hay varias con el mismo nombre."""
+    return family in {f.split(' [')[0] for f in QFontDatabase.families()}
 
 
 # Clase de datos inmutable que almacena preferencias de accesibilidad.
@@ -15,6 +25,7 @@ class Accessibility:
     large_buttons: bool = False
     high_contrast: bool = False
     single_click: bool = False
+    font: str = 'DejaVu Sans'
 
     # Carga la configuración de accesibilidad desde QSettings, validando valores seguros
     # y aplicando defaults (100) si los valores son inválidos o no están en la lista permitida.
@@ -26,8 +37,10 @@ class Accessibility:
             scale = 100
         def flag(name):
             return str(settings.value('accessibility/' + name, 'false')).lower() in ('true', '1')
+        font = str(settings.value('accessibility/font', 'DejaVu Sans'))
         return cls(scale if scale in (100, 125, 150) else 100,
-                   flag('large_buttons'), flag('high_contrast'), flag('single_click'))
+                   flag('large_buttons'), flag('high_contrast'), flag('single_click'),
+                   font if installed(font) else 'DejaVu Sans')  # desinstalada: la de siempre
 
     # Guarda la configuración actual en QSettings y síncroniza con el archivo de configuración.
     # Devuelve True si el estado de escritura es NoError.
@@ -56,6 +69,8 @@ class Accessibility:
     def css(self, palette):
         css = re.sub(r'font-size: (\d+)px',
                      lambda m: f'font-size: {self.font_size(int(m[1]))}px', palette.css())
+        # La letra elegida al momento; lo pintado a mano la toma de fontconfig al reiniciar el escritorio.
+        css = css.replace("font-family: 'sans-serif'", f"font-family: '{self.font}'")
         # Foco visible pero suave; en notas y editores basta el cursor (el marco tapaba el texto).
         # Con alto contraste, todo lleva el marco grueso.
         boxes = 'QLineEdit:focus, QListWidget:focus, QComboBox:focus, QSpinBox:focus, QCheckBox:focus'
@@ -70,6 +85,32 @@ class Accessibility:
         if self.large_buttons:
             css += 'QPushButton { min-height: 30px; padding: 12px 20px; }'
         return css
+
+
+# Letras que se ofrecen, si están instaladas (paquetes fonts-atkinson-hyperlegible, fonts-opendyslexic, fonts-inter).
+FONTS = (('DejaVu Sans', 'DejaVu Sans (la de siempre)'),
+         ('Atkinson Hyperlegible', 'Atkinson Hyperlegible (letras fáciles de distinguir)'),
+         ('OpenDyslexic', 'OpenDyslexic (pensada para la dislexia)'),
+         ('Inter', 'Inter (moderna y compacta)'),
+         ('Nimbus Sans', 'Nimbus Sans (tipo Helvetica)'))
+
+
+def fontconfig_path():
+    return (Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config')
+            / 'fontconfig' / 'conf.d' / '50-prosperus-letra.conf')
+
+
+def write_fontconfig(family):
+    """Hace de la letra elegida la «sans-serif» del usuario: la usan el escritorio, GTK, mako, fuzzel…
+    Con la de siempre se borra el archivo y manda la configuración del sistema."""
+    path = fontconfig_path()
+    if family == 'DejaVu Sans':
+        path.unlink(missing_ok=True); return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">\n'
+                    '<!-- Escrito por PrOSperus (Accesibilidad → Letra). -->\n<fontconfig>\n'
+                    f'  <alias binding="strong"><family>sans-serif</family><prefer><family>{escape(family)}</family>'
+                    '</prefer></alias>\n</fontconfig>\n')
 
 
 # Diálogo configurador de accesibilidad con controles de interfaz de usuario,
@@ -88,6 +129,13 @@ class AccessibilityDialog(QDialog):
             self.scale.addItem(f'{value} %', value)
         self.scale.setCurrentIndex(self.scale.findData(shell.accessibility.text_scale))
         form.addRow('Tamaño del texto', self.scale)
+        self.font = QComboBox()
+        for family, label in FONTS:
+            if installed(family):
+                self.font.addItem(label, family)
+                self.font.setItemData(self.font.count() - 1, QFont(family), Qt.ItemDataRole.FontRole)  # muestra
+        self.font.setCurrentIndex(max(0, self.font.findData(shell.accessibility.font)))
+        form.addRow('Letra', self.font)
         self.large = QCheckBox('Botones grandes')
         self.contrast = QCheckBox('Alto contraste (sin fondos de imagen)')
         self.single = QCheckBox('Abrir notas y carpetas con un clic')
@@ -106,10 +154,17 @@ class AccessibilityDialog(QDialog):
     # Aplica y guarda la nueva configuración de accesibilidad en el shell,
     # actualiza el atributo de acceso y muestra un mensaje de estado.
     def apply(self):
+        before = self.shell.accessibility.font
         options = Accessibility(self.scale.currentData(), self.large.isChecked(),
-                                self.contrast.isChecked(), self.single.isChecked())
+                                self.contrast.isChecked(), self.single.isChecked(), self.font.currentData())
+        try:
+            write_fontconfig(options.font)
+        except OSError:
+            self.status.setText('No se pudo guardar la letra.'); return
         if not options.save(self.shell.settings):
             self.status.setText('No se pudieron guardar los ajustes.'); return
         self.shell.accessibility = options
         self.shell.apply_accessibility()
-        self.status.setText('Ajustes aplicados y guardados.')
+        self.status.setText('Ajustes aplicados y guardados.' + (
+            ' La letra nueva llega a las demás aplicaciones al abrirlas otra vez, y a todo el escritorio al reiniciarlo.'
+            if options.font != before else ''))

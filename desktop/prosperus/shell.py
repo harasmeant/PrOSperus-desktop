@@ -490,7 +490,7 @@ class MapNode(QPushButton):
             # Carpeta del mapa: solo el nombre; su contenido sale en ramas.
             draw_symbol(p, QRectF(12, self.height() / 2 - 9, 18, 18), 'folder', colors.accent)
             p.setPen(QColor(colors.text))
-            p.setFont(QFont('DejaVu Sans', self.surface.shell.accessibility.font_size(10), QFont.Weight.Bold))
+            p.setFont(QFont('sans-serif', self.surface.shell.accessibility.font_size(10), QFont.Weight.Bold))
             text = p.fontMetrics().elidedText(self.title, Qt.TextElideMode.ElideRight, self.width() - 46)
             p.drawText(QRectF(36, 0, self.width() - 44, self.height()), Qt.AlignmentFlag.AlignVCenter, text)
             return
@@ -503,10 +503,10 @@ class MapNode(QPushButton):
         draw_symbol(p, QRectF(self.width() / 2 - 10, 10, 20, 20), kind, tint or colors.accent)
         p.setPen(QColor(colors.text))
         font_size = self.surface.shell.accessibility.font_size
-        p.setFont(QFont('DejaVu Sans', font_size(13 if self.center else 10), QFont.Weight.Bold if self.center else QFont.Weight.Normal))
+        p.setFont(QFont('sans-serif', font_size(13 if self.center else 10), QFont.Weight.Bold if self.center else QFont.Weight.Normal))
         text = p.fontMetrics().elidedText(self.title, Qt.TextElideMode.ElideRight, self.width() - 20)
         p.drawText(QRectF(10, 34, self.width() - 20, self.height() - 59), Qt.AlignmentFlag.AlignCenter, text)
-        p.setFont(QFont('DejaVu Sans', font_size(8))); p.setPen(QColor(colors.muted))
+        p.setFont(QFont('sans-serif', font_size(8))); p.setPen(QColor(colors.muted))
         p.drawText(QRectF(8, self.height() - 22, self.width() - 16, 17), Qt.AlignmentFlag.AlignCenter, self.subtitle)
 
 
@@ -563,7 +563,7 @@ class LeafNode(QPushButton):
         if self.path is not None:
             draw_symbol(p, QRectF(8, self.height() / 2 - 7, 14, 14), 'folder' if self.path.is_dir() else 'note', tint or colors.accent)
         p.setPen(QColor(colors.text if self.path is not None else colors.muted))
-        p.setFont(QFont('DejaVu Sans', self.surface.shell.accessibility.font_size(8)))
+        p.setFont(QFont('sans-serif', self.surface.shell.accessibility.font_size(8)))
         left = 26 if self.path is not None else 10
         text = p.fontMetrics().elidedText(self.text_value, Qt.TextElideMode.ElideRight, self.width() - left - 8)
         p.drawText(QRectF(left, 0, self.width() - left - 6, self.height()), Qt.AlignmentFlag.AlignVCenter, text)

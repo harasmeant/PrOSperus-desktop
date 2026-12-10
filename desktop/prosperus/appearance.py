@@ -36,7 +36,7 @@ class Palette:
     # Devuelve hoja de estilos CSS lista para aplicar
     def css(self):
         return f"""
-        QWidget {{ background: transparent; color: {self.text}; font-family: 'DejaVu Sans'; font-size: 13px; }}
+        QWidget {{ background: transparent; color: {self.text}; font-family: 'sans-serif'; font-size: 13px; }}
         QMainWindow, QDialog {{ background: {self.base}; }}
         QPushButton {{ background: {self.card}; border: 1px solid {self.border}; border-radius: 12px;
                        padding: 10px 18px; text-align: left; }}

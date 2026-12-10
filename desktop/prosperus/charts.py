@@ -98,7 +98,7 @@ def render_chart(spec, width, colors):
     p.setPen(Qt.PenStyle.NoPen); p.setBrush(card)
     p.drawRoundedRect(QRectF(0, 0, width, height), 14, 14)
     text, muted = QColor(colors.text), QColor(colors.muted)
-    small = QFont('DejaVu Sans', 9); title_font = QFont('DejaVu Sans', 11, QFont.Weight.Bold)
+    small = QFont('sans-serif', 9); title_font = QFont('sans-serif', 11, QFont.Weight.Bold)
     top = 16
     if spec['title']:
         p.setFont(title_font); p.setPen(text)

@@ -303,8 +303,8 @@ class Saver(QOpenGLWidget):
         fade = min(1.0, max(0.0, (elapsed - 0.5) / FADE_IN))
         text = QColor(self.session.colors_text); text.setAlphaF(0.88 * fade)
         shadow = QColor(0, 0, 0, round(110 * fade))
-        big = QFont('DejaVu Sans', max(28, round(h / 11))); big.setWeight(QFont.Weight.Light)
-        small = QFont('DejaVu Sans', max(11, round(h / 48)))
+        big = QFont('sans-serif', max(28, round(h / 11))); big.setWeight(QFont.Weight.Light)
+        small = QFont('sans-serif', max(11, round(h / 48)))
         date = locale.toString(now.date(), "dddd, d 'de' MMMM")
         for font, line, top in ((big, now.toString('HH:mm'), y - h / 9), (small, date[:1].upper() + date[1:], y + h / 60)):
             painter.setFont(font)

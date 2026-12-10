@@ -23,7 +23,7 @@ RUN apt-get update && apt-get install -y dracut dracut-live systemd systemd-sysv
        python3-pyside6.qtwebenginecore \
        python3-gi gir1.2-glib-2.0 python3-pygments python3-evdev \
        libgl1-mesa-dri libegl1 libgl1 mesa-vulkan-drivers \
-       dbus polkitd kbd fonts-dejavu \
+       dbus polkitd kbd fonts-dejavu fonts-atkinson-hyperlegible fonts-opendyslexic fonts-inter \
        network-manager iputils-ping curl ca-certificates \
        kitty sudo git nano python3-pip flatpak plocate \
        pipewire wireplumber pipewire-pulse rtkit bluez brightnessctl mako-notifier libnotify-bin \

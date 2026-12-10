@@ -6,5 +6,5 @@ gtk-theme='adw-gtk3-dark'
 icon-theme='Papirus-Dark'
 cursor-theme='breeze_cursors'
 cursor-size=24
-font-name='DejaVu Sans 11'
+font-name='Sans 11'
 monospace-font-name='DejaVu Sans Mono 11'

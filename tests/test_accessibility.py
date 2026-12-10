@@ -12,7 +12,7 @@ from PySide6.QtGui import QAccessible
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton
 
-from prosperus.accessibility import Accessibility, AccessibilityDialog
+from prosperus.accessibility import Accessibility, AccessibilityDialog, fontconfig_path, write_fontconfig
 from prosperus.controls import ControlsDialog
 from prosperus.hardware import HardwareDialog, pci_devices
 from prosperus.shell import Desktop, Explorer
@@ -26,6 +26,8 @@ class AccessibilityTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+        env = patch.dict(os.environ, {'XDG_CONFIG_HOME': str(self.root / 'config')}); env.start()
+        self.addCleanup(env.stop)  # aplicar escribe la letra en fontconfig: nunca en el ~/.config real
         self.project = self.root / 'Proyecto'; self.project.mkdir()
         self.note = self.project / 'Idea.md'; self.note.write_text('# Idea')
         self.settings = QSettings(str(self.root / 'preferences.ini'), QSettings.Format.IniFormat)
@@ -45,6 +47,18 @@ class AccessibilityTests(unittest.TestCase):
         self.assertEqual(Accessibility.load(reopened), options)
         reopened.setValue('accessibility/text_scale', 'not a number')
         self.assertEqual(Accessibility.load(reopened).text_scale, 100)
+
+    def test_font_persists_reaches_css_and_fontconfig(self):
+        options = Accessibility(font='Nimbus Sans')
+        self.assertTrue(options.save(self.settings))
+        self.assertEqual(Accessibility.load(self.settings).font, 'Nimbus Sans')
+        self.assertIn("font-family: 'Nimbus Sans'", options.css(self.window.colors))
+        self.settings.setValue('accessibility/font', 'Letra que no está')
+        self.assertEqual(Accessibility.load(self.settings).font, 'DejaVu Sans')
+        write_fontconfig('A & B')
+        self.assertIn('<family>A &amp; B</family>', fontconfig_path().read_text())
+        write_fontconfig('DejaVu Sans')
+        self.assertFalse(fontconfig_path().exists())
 
     def test_applying_preferences_preserves_unsaved_note_and_navigation(self):
         self.window.open_note(self.note, edit=True)

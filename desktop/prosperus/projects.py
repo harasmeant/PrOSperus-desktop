@@ -82,7 +82,7 @@ def paint_app_strip(painter, card, apps, colors, size=22, top=46, bottom=40):
     painter.setOpacity(1)
     if extra:
         painter.setPen(QColor(colors.text))
-        painter.setFont(QFont('DejaVu Sans', 8, QFont.Weight.Bold))
+        painter.setFont(QFont('sans-serif', 8, QFont.Weight.Bold))
         painter.drawText(QRectF(x - 4, top + len(shown) * (size + gap), size + 8, size),
                          Qt.AlignmentFlag.AlignCenter, f'+{extra}')
     painter.restore()
@@ -130,7 +130,7 @@ class Cover(QPushButton):
         p.drawRoundedRect(rect, 12, 12)
         p.setPen(QColor(self.colors.text))
         if self.offset:
-            p.setFont(QFont('DejaVu Sans', font_size(11), QFont.Weight.Bold))
+            p.setFont(QFont('sans-serif', font_size(11), QFont.Weight.Bold))
             # Nombre centrado en la franja que asoma (arriba o abajo de la portada).
             y = (SPREAD - 25) / 2 if self.offset < 0 else self.height() - SPREAD + (SPREAD - 25) / 2
             room = self.width() - 32 - (min(len(self.apps), 4) * 22 if self.apps else 0)
@@ -145,16 +145,16 @@ class Cover(QPushButton):
                     app_icon(self.shell_, window['app'], self.colors.accent).paint(p, rect.toRect())
             return
         draw_symbol(p, QRectF(20, 20, 24, 24), 'folder', self.colors.accent)
-        p.setFont(QFont('DejaVu Sans', font_size(8), QFont.Weight.Bold))
+        p.setFont(QFont('sans-serif', font_size(8), QFont.Weight.Bold))
         p.drawText(QRectF(54, 20, 130, 24), Qt.AlignmentFlag.AlignVCenter, 'P R O Y E C T O')
         if self.active:
             p.setPen(QColor(self.colors.accent))
             p.drawText(QRectF(self.width() - 84, 20, 65, 24), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, 'En uso')
         p.setPen(QColor(self.colors.text))
-        p.setFont(QFont('DejaVu Sans', font_size(21), QFont.Weight.Bold))
+        p.setFont(QFont('sans-serif', font_size(21), QFont.Weight.Bold))
         right = 40 + (36 if self.apps else 0)
         p.drawText(QRectF(20, self.height() - 125, self.width() - right, 85), Qt.AlignmentFlag.AlignBottom | Qt.TextFlag.TextWordWrap, self.path.name)
-        p.setFont(QFont('DejaVu Sans', font_size(9)))
+        p.setFont(QFont('sans-serif', font_size(9)))
         p.setPen(QColor(self.colors.muted))
         p.drawText(QRectF(20, self.height() - 34, self.width() - 105, 22), Qt.AlignmentFlag.AlignVCenter, f'{self.notes} notas · {self.folders} carpetas')
         p.setPen(QColor(self.colors.accent))
@@ -313,17 +313,17 @@ class GridCard(QPushButton):
         p.drawRoundedRect(rect, 12, 12)
         draw_symbol(p, QRectF(14, 14, 20, 20), 'folder', self.colors.accent)
         if self.active:
-            p.setFont(QFont('DejaVu Sans', font_size(8), QFont.Weight.Bold))
+            p.setFont(QFont('sans-serif', font_size(8), QFont.Weight.Bold))
             badge = QRectF(self.width() - 76, 13, 62, 22)
             fill = QColor(self.colors.panel); fill.setAlpha(200)
             p.setPen(Qt.PenStyle.NoPen); p.setBrush(fill); p.drawRoundedRect(badge, 11, 11)
             p.setPen(QColor(self.colors.accent))
             p.drawText(badge, Qt.AlignmentFlag.AlignCenter, 'En uso')
         p.setPen(QColor(self.colors.text))
-        p.setFont(QFont('DejaVu Sans', font_size(13), QFont.Weight.Bold))
+        p.setFont(QFont('sans-serif', font_size(13), QFont.Weight.Bold))
         p.drawText(QRectF(14, 40, self.width() - 28 - (30 if self.apps else 0), self.height() - 72),
                    Qt.AlignmentFlag.AlignBottom | Qt.TextFlag.TextWordWrap, self.path.name)
-        p.setFont(QFont('DejaVu Sans', font_size(8)))
+        p.setFont(QFont('sans-serif', font_size(8)))
         p.setPen(QColor(self.colors.muted))
         p.drawText(QRectF(14, self.height() - 30, self.width() - 28, 20), Qt.AlignmentFlag.AlignVCenter,
                    f'{self.notes} notas · {self.folders} carpetas')
