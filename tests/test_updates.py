@@ -60,6 +60,14 @@ class UpdatesDialogTests(unittest.TestCase):
         self.assertEqual(self.item(again, 'image/rootfs/etc/sway/otro.conf').checkState(0), Qt.CheckState.Unchecked)
         self.assertEqual(self.item(again, 'desktop/prosperus/shell.py').checkState(0), Qt.CheckState.Checked)
 
+    def test_simple_view_hides_technical_options(self):
+        dialog = self.open()
+        self.assertEqual(dialog.status.text(), 'Hay una versión nueva de PrOSperus.')
+        self.assertTrue(dialog.advanced.isHidden())  # rama, archivos y commits, plegados
+        dialog.more.setChecked(True)
+        self.assertFalse(dialog.advanced.isHidden())
+        self.assertIn('aaaaaaa', dialog.version.text())
+
     def test_is_excluded_matches_folders_not_prefixes(self):
         self.assertTrue(updates.is_excluded('image/rootfs/etc/sway/a', ['image/rootfs/etc/sway']))
         self.assertFalse(updates.is_excluded('image/rootfs/etc/swayx', ['image/rootfs/etc/sway']))

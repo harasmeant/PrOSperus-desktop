@@ -15,7 +15,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QListWidget,
-                               QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
+                               QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import distro
 from .driver_assistant import terminal_command
@@ -85,29 +85,38 @@ class UpdatesDialog(QDialog):
         self.config = load_config()
         layout = QVBoxLayout(self)
 
+        # Vista sencilla: si hay novedades, cuáles, y un botón. Lo técnico va en «Opciones avanzadas».
+        self.status = QLabel('Buscando novedades…'); self.status.setWordWrap(True)
+        font = self.status.font(); font.setPointSizeF(font.pointSizeF() * 1.3); font.setBold(True)
+        self.status.setFont(font); layout.addWidget(self.status)
+        self.commits = QListWidget(); self.commits.setAccessibleName('Novedades')
+        self.commits.setWordWrap(True); layout.addWidget(self.commits, 1)
+        self.system = QCheckBox('Actualizar también el sistema y las aplicaciones (apt, flatpak)')
+        self.system.setChecked(True); layout.addWidget(self.system)
+
+        self.advanced = QWidget(); advanced = QVBoxLayout(self.advanced); advanced.setContentsMargins(0, 0, 0, 0)
         row = QHBoxLayout(); row.addWidget(QLabel('Rama de GitHub:'))
         self.branch = QComboBox(); self.branch.addItem(self.config['rama'])
         self.branch.setAccessibleName('Rama de GitHub que se sigue')
         self.branch.activated.connect(lambda *_: self.refresh())
-        row.addWidget(self.branch, 1); layout.addLayout(row)
-
-        self.status = QLabel('Consultando GitHub…'); self.status.setWordWrap(True); layout.addWidget(self.status)
-        self.commits = QListWidget(); self.commits.setAccessibleName('Cambios nuevos'); self.commits.setMaximumHeight(140)
-        layout.addWidget(self.commits)
+        row.addWidget(self.branch, 1); advanced.addLayout(row)
+        self.version = QLabel(''); self.version.setWordWrap(True); advanced.addWidget(self.version)
 
         note = QLabel('Desmarca lo que no quieres que se actualice (se recuerda). En negrita, lo que cambia. '
                       'Excluir archivos sueltos del escritorio puede dejarlo a medias si dependen unos de otros.')
-        note.setWordWrap(True); note.setObjectName('muted'); layout.addWidget(note)
+        note.setWordWrap(True); note.setObjectName('muted'); advanced.addWidget(note)
         self.only_changed = QCheckBox('Ver solo lo que cambia'); self.only_changed.setChecked(True)
-        self.only_changed.toggled.connect(lambda *_: self.filter_tree()); layout.addWidget(self.only_changed)
+        self.only_changed.toggled.connect(lambda *_: self.filter_tree()); advanced.addWidget(self.only_changed)
         self.tree = QTreeWidget(); self.tree.setHeaderHidden(True); self.tree.setAccessibleName('Archivos que se actualizan')
-        layout.addWidget(self.tree, 1)
-
-        self.system = QCheckBox('Actualizar también el sistema y las aplicaciones (apt, flatpak)')
-        self.system.setChecked(True); layout.addWidget(self.system)
-        buttons = QHBoxLayout(); buttons.addStretch()
+        advanced.addWidget(self.tree, 1)
         self.force = QPushButton('Reinstalar todo'); self.force.setToolTip('Copia la rama entera aunque el commit sea el instalado')
-        self.force.clicked.connect(lambda: self.run(force=True)); buttons.addWidget(self.force)
+        self.force.clicked.connect(lambda: self.run(force=True)); advanced.addWidget(self.force, 0, Qt.AlignmentFlag.AlignLeft)
+        self.advanced.hide(); layout.addWidget(self.advanced, 2)
+
+        buttons = QHBoxLayout()
+        self.more = QPushButton('Opciones avanzadas'); self.more.setCheckable(True)
+        self.more.toggled.connect(self.advanced.setVisible); buttons.addWidget(self.more)
+        buttons.addStretch()
         close = QPushButton('Cerrar'); close.clicked.connect(self.reject); buttons.addWidget(close)
         self.update_button = QPushButton('Actualizar'); self.update_button.setDefault(True)
         self.update_button.clicked.connect(lambda: self.run()); buttons.addWidget(self.update_button)
@@ -125,7 +134,7 @@ class UpdatesDialog(QDialog):
 
     def refresh(self):
         self.update_button.setEnabled(False); self.force.setEnabled(False)
-        self.status.setText('Consultando GitHub…')
+        self.status.setText('Buscando novedades…')
         branch, installed = self.branch.currentText(), self.installed
 
         def work():
@@ -141,17 +150,20 @@ class UpdatesDialog(QDialog):
 
     def show_result(self, result):
         if isinstance(result, Exception):
-            self.status.setText(f'No se pudo consultar GitHub: {result}'); return
+            self.status.setText('No se pudo buscar novedades. ¿Hay conexión a Internet?')
+            self.version.setText(f'Error al consultar GitHub: {result}'); return
         self.result = result
         current = self.branch.currentText()
         self.branch.blockSignals(True); self.branch.clear(); self.branch.addItems(result['branches'] or [current])
         self.branch.setCurrentText(current); self.branch.blockSignals(False)
         installed = self.installed[:7] or 'desconocida'
         if not result['changed']:
-            text = f'Al día: instalado {installed} = GitHub {result["remote"][:7]}.'
+            self.status.setText('PrOSperus está al día.')
+            self.version.setText(f'Instalado {installed} = GitHub {result["remote"][:7]}.')
         else:
-            text = f'Instalado {installed} · GitHub {result["remote"][:7]}: {len(result["changed"])} archivos cambian.'
-        self.status.setText(text)
+            n = len(result['commits'])
+            self.status.setText(f'Hay {n} novedades.' if n > 1 else 'Hay una versión nueva de PrOSperus.')
+            self.version.setText(f'Instalado {installed} · GitHub {result["remote"][:7]}: {len(result["changed"])} archivos cambian.')
         self.commits.clear(); self.commits.addItems(result['commits'] or (['Versión instalada desconocida: se instala la rama entera.']
                                                                           if not self.installed else []))
         self.build_tree(); self.update_button.setEnabled(True); self.force.setEnabled(True)
