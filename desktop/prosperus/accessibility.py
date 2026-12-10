@@ -87,12 +87,17 @@ class Accessibility:
         return css
 
 
-# Letras que se ofrecen, si están instaladas (paquetes fonts-atkinson-hyperlegible, fonts-opendyslexic, fonts-inter).
+# Letras que se ofrecen, si están instaladas (paquetes fonts-atkinson-hyperlegible, fonts-opendyslexic, fonts-inter,
+# fonts-ebgaramond; P052 y C059 vienen con ghostscript; Literata se baja con Fondos → Buscar en internet).
 FONTS = (('DejaVu Sans', 'DejaVu Sans (la de siempre)'),
          ('Atkinson Hyperlegible', 'Atkinson Hyperlegible (letras fáciles de distinguir)'),
          ('OpenDyslexic', 'OpenDyslexic (pensada para la dislexia)'),
          ('Inter', 'Inter (moderna y compacta)'),
-         ('Nimbus Sans', 'Nimbus Sans (tipo Helvetica)'))
+         ('Nimbus Sans', 'Nimbus Sans (tipo Helvetica)'),
+         ('P052', 'P052 (con serifas, tipo Palatino)'),
+         ('C059', 'C059 (con serifas, tipo Century, de libro de texto)'),
+         ('EB Garamond', 'EB Garamond (con serifas, clásica)'),
+         ('Literata', 'Literata (con serifas, pensada para leer en pantalla)'))
 
 
 def fontconfig_path():
