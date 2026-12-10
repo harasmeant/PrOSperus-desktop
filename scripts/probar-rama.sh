@@ -53,7 +53,9 @@ cp -R "$src" "$dir/prosperus"
 cat > "$bucle" <<EOF
 #!/bin/sh
 # Igual que /usr/libexec/prosperus-client, pero con el código de la rama «$rama».
-while true; do
+# Solo mientras viva el Sway que lo lanzó: si no, al reiniciarse la sesión quedaría huérfano y
+# abriría un segundo escritorio en el Sway nuevo.
+while swaymsg -t get_version >/dev/null 2>&1; do
     PYTHONPATH="$dir" /usr/bin/python3 -m prosperus --root "\$HOME/Proyectos" --kiosk --system-session
     echo 'PrOSperus (prueba) se ha cerrado; vuelve en tres segundos.' >&2
     sleep 3

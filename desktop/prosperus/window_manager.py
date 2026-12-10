@@ -459,7 +459,7 @@ class WindowManager(QObject):
         self.workspace = name
         target = self._quoted(name)
         try:
-            replies = request(0, f'[app_id="{DESKTOP_ID}"] move container to workspace {target}; workspace {target}')
+            replies = request(0, f'[app_id="{DESKTOP_ID}" pid={os.getpid()}] move container to workspace {target}; workspace {target}')
             # Sin ventana que coincida, Sway cambiaría de espacio sin el escritorio.
             self._placed = all(reply.get('success') for reply in replies)
             if self._placed:
@@ -482,7 +482,7 @@ class WindowManager(QObject):
         if not self.available:
             return
         pattern = '^' + title.replace('"', '') + '$'
-        command = (f'[app_id="{DESKTOP_ID}" title="{pattern}"] floating enable, border none, '
+        command = (f'[app_id="{DESKTOP_ID}" pid={os.getpid()} title="{pattern}"] floating enable, border none, '
                    f'resize set {int(width)} {int(height)}, move position 0 0, focus')
 
         def run():
@@ -525,7 +525,7 @@ class WindowManager(QObject):
         """Devuelve el foco al escritorio (para abrir una nota desde Alt+Tab)."""
         if self.available:
             try:
-                request(0, f'[app_id="{DESKTOP_ID}" title="^PrOSperus desktop$"] focus')
+                request(0, f'[app_id="{DESKTOP_ID}" pid={os.getpid()} title="^PrOSperus desktop$"] focus')
             except (OSError, ValueError):
                 pass
 
