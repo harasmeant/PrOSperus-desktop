@@ -173,10 +173,13 @@ def needs_attention(plans):
 
 
 def terminal_command(commands, title='PrOSperus · Instalar controladores',
-                     done='Listo. Reinicia para cargar el controlador.'):
-    """Orden para la consola: muestra cada paso, se detiene en el primer fallo y espera."""
+                     done='Listo. Reinicia para cargar el controlador.', then=None):
+    """Orden para la consola: muestra cada paso, se detiene en el primer fallo y espera.
+    then=(qué, orden): si todo fue bien, Intro ejecuta la orden en vez de solo cerrar."""
     script = ' && '.join(f'echo {shlex.quote("$ " + c)} && {c}' for c in commands)
-    script = (f'({script}) && echo && echo {shlex.quote(done)} '
+    finish = (f'read -r -p {shlex.quote("Pulsa Intro para " + then[0])} _; {then[1]}; exit'
+              if then else 'read -r -p "Pulsa Intro para cerrar" _')
+    script = (f'({script}) && echo && echo {shlex.quote(done)} && {{ {finish}; }} '
               f'|| echo "Se detuvo por un error."; read -r -p "Pulsa Intro para cerrar" _')
     return ['prosperus-terminal', '--title', title, 'sh', '-c', script]
 

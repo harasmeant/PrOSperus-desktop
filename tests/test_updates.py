@@ -55,6 +55,8 @@ class UpdatesDialogTests(unittest.TestCase):
         self.assertIn('sudo prosperus-actualizar --rama main', script)
         self.assertIn('--excluir image/rootfs/etc/sway', script)
         self.assertIn('flatpak update', script)
+        self.assertNotIn('pkill', script)  # cambia Sway: hay que cerrar sesión
+        self.assertIn('(cambia)', self.item(dialog, 'desktop/prosperus/shell.py').text(0))
 
         again = self.open()  # lo desmarcado se recuerda
         self.assertEqual(self.item(again, 'image/rootfs/etc/sway/otro.conf').checkState(0), Qt.CheckState.Unchecked)
@@ -67,6 +69,12 @@ class UpdatesDialogTests(unittest.TestCase):
         dialog.more.setChecked(True)
         self.assertFalse(dialog.advanced.isHidden())
         self.assertIn('aaaaaaa', dialog.version.text())
+
+    def test_desktop_only_changes_restart_the_desktop(self):
+        dialog = self.open()
+        dialog.result['changed'] = {'desktop/prosperus/shell.py', 'image/rootfs/usr/bin/prosperus'}
+        self.assertIn(updates.RESTART_DESKTOP, dialog.command()[-1])
+        self.assertNotIn(updates.RESTART_DESKTOP, dialog.command(force=True)[-1])
 
     def test_is_excluded_matches_folders_not_prefixes(self):
         self.assertTrue(updates.is_excluded('image/rootfs/etc/sway/a', ['image/rootfs/etc/sway']))

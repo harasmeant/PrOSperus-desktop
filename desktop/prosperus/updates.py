@@ -13,7 +13,7 @@ import urllib.request
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent, QFont
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QListWidget,
                                QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
@@ -23,6 +23,9 @@ from .driver_assistant import terminal_command
 REPO = 'harasmeant/PrOSperus-desktop'
 INSTALLED = Path('/usr/share/prosperus/commit')
 PARTS = ('desktop/prosperus/', 'image/rootfs/')  # lo que copia prosperus-actualizar
+# Cambios que se usan con solo reiniciar el escritorio; lo demás (Sway, /etc…) pide cerrar sesión.
+RESTART_ENOUGH = ('desktop/prosperus/', 'image/rootfs/usr/bin/', 'image/rootfs/usr/libexec/')
+RESTART_DESKTOP = "pkill -f 'prosperus --root'"  # prosperus-client lo vuelve a abrir en 3 s
 
 
 def config_path():
@@ -102,7 +105,7 @@ class UpdatesDialog(QDialog):
         row.addWidget(self.branch, 1); advanced.addLayout(row)
         self.version = QLabel(''); self.version.setWordWrap(True); advanced.addWidget(self.version)
 
-        note = QLabel('Desmarca lo que no quieres que se actualice (se recuerda). En negrita, lo que cambia. '
+        note = QLabel('Desmarca lo que no quieres que se actualice (se recuerda). Lo que cambia va en negrita y con «(cambia)». '
                       'Excluir archivos sueltos del escritorio puede dejarlo a medias si dependen unos de otros.')
         note.setWordWrap(True); note.setObjectName('muted'); advanced.addWidget(note)
         self.only_changed = QCheckBox('Ver solo lo que cambia'); self.only_changed.setChecked(True)
@@ -132,9 +135,14 @@ class UpdatesDialog(QDialog):
         except OSError:
             return ''
 
+    def say(self, text):
+        """Cambia el estado y lo anuncia al lector de pantalla, aunque el foco esté en otro sitio."""
+        self.status.setText(text)
+        QAccessible.updateAccessibility(QAccessibleAnnouncementEvent(self.status, text))
+
     def refresh(self):
         self.update_button.setEnabled(False); self.force.setEnabled(False)
-        self.status.setText('Buscando novedades…')
+        self.say('Buscando novedades…')
         branch, installed = self.branch.currentText(), self.installed
 
         def work():
@@ -150,7 +158,7 @@ class UpdatesDialog(QDialog):
 
     def show_result(self, result):
         if isinstance(result, Exception):
-            self.status.setText('No se pudo buscar novedades. ¿Hay conexión a Internet?')
+            self.say('No se pudo buscar novedades. ¿Hay conexión a Internet?')
             self.version.setText(f'Error al consultar GitHub: {result}'); return
         self.result = result
         current = self.branch.currentText()
@@ -158,11 +166,11 @@ class UpdatesDialog(QDialog):
         self.branch.setCurrentText(current); self.branch.blockSignals(False)
         installed = self.installed[:7] or 'desconocida'
         if not result['changed']:
-            self.status.setText('PrOSperus está al día.')
+            self.say('PrOSperus está al día.')
             self.version.setText(f'Instalado {installed} = GitHub {result["remote"][:7]}.')
         else:
             n = len(result['commits'])
-            self.status.setText(f'Hay {n} novedades.' if n > 1 else 'Hay una versión nueva de PrOSperus.')
+            self.say(f'Hay {n} novedades.' if n > 1 else 'Hay una versión nueva de PrOSperus.')
             self.version.setText(f'Instalado {installed} · GitHub {result["remote"][:7]}: {len(result["changed"])} archivos cambian.')
         self.commits.clear(); self.commits.addItems(result['commits'] or (['Versión instalada desconocida: se instala la rama entera.']
                                                                           if not self.installed else []))
@@ -183,7 +191,7 @@ class UpdatesDialog(QDialog):
             leaf = QTreeWidgetItem(parent, [path.rsplit('/', 1)[-1]]); leaf.path = path
             leaf.setFlags(leaf.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             if path in self.result['changed']:
-                leaf.setFont(0, bold)
+                leaf.setFont(0, bold); leaf.setText(0, leaf.text(0) + ' (cambia)')  # el lector no anuncia la negrita
             leaf.setCheckState(0, Qt.CheckState.Unchecked if is_excluded(path, self.config['excluir'])
                                else Qt.CheckState.Checked)
         self.tree.expandAll(); self.filter_tree()
@@ -221,8 +229,12 @@ class UpdatesDialog(QDialog):
         commands = [shlex.join(argv)]
         if self.system.isChecked():
             commands += distro.current().upgrade_commands()
+        if force or not all(p.startswith(RESTART_ENOUGH) for p in self.result['changed']):
+            return terminal_command(commands, 'PrOSperus · Actualizar',
+                                    'Listo. Cierra sesión y vuelve a entrar; si cambió el núcleo o la gráfica, reinicia.')
         return terminal_command(commands, 'PrOSperus · Actualizar',
-                                'Listo. Cierra sesión y vuelve a entrar; si cambió el núcleo o la gráfica, reinicia.')
+                                'Listo. Si cambió el núcleo o la gráfica, reinicia el equipo.',
+                                then=('reiniciar el escritorio y usar la versión nueva', RESTART_DESKTOP))
 
     def run(self, force=False):
         self.config = {'rama': self.branch.currentText(), 'excluir': self.exclusions()}
@@ -231,4 +243,4 @@ class UpdatesDialog(QDialog):
             subprocess.Popen(self.command(force), start_new_session=True)
             self.accept()
         except OSError as error:
-            self.status.setText('No se pudo abrir la consola: ' + str(error))
+            self.say('No se pudo abrir la consola: ' + str(error))
