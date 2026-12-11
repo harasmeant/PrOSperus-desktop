@@ -79,7 +79,7 @@ class Distro:
 
     def upgrade_commands(self):
         """Actualizar todo en una consola visible: el gestor enseña la lista y pregunta antes.
-        Respeta lo retenido (núcleo y Sway con `apt-mark hold` en Debian)."""
+        En Debian el núcleo ya no va retenido: /usr/libexec/prosperus-uki rehace la imagen de arranque."""
         system = {'arch': 'sudo pacman -Syu', 'debian': 'sudo apt-get update && sudo apt upgrade'}
         return [system.get(self.key, 'sudo dnf upgrade'),
                 'if command -v flatpak >/dev/null; then sudo flatpak update; fi']

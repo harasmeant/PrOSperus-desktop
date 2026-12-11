@@ -1,0 +1,3 @@
+#!/bin/sh
+# PrOSperus: rehace la imagen de arranque con el núcleo recién instalado ($1).
+exec /usr/libexec/prosperus-uki instalar "$1" "$2"

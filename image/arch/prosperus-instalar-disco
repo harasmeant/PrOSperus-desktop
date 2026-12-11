@@ -125,8 +125,8 @@ if grep -q GenuineIntel /proc/cpuinfo && [ -f "$ucode" ]; then
     initrds=(--initrd="$work/ucode.cpio" "${initrds[@]}")
     say "Microcódigo de la CPU incluido (${ucode##*/})."
 fi
-ukify build --linux="$src/boot/vmlinuz-prosperus" "${initrds[@]}" \
-    --cmdline="root=UUID=$uuid rw quiet loglevel=3 console=tty0 console=ttyS0,115200 modprobe.blacklist=nouveau rd.driver.blacklist=nouveau" \
+cmdline="root=UUID=$uuid rw quiet loglevel=3 console=tty0 console=ttyS0,115200 modprobe.blacklist=nouveau rd.driver.blacklist=nouveau"
+ukify build --linux="$src/boot/vmlinuz-prosperus" "${initrds[@]}" --cmdline="$cmdline" \
     --os-release="@$src/etc/os-release" --output="$work/prosperus.efi" >/dev/null
 need=$(( $(stat -c %s "$work/prosperus.efi") / 1024 + 4096 ))
 mkdir -p "$espmnt"
@@ -207,6 +207,14 @@ date -u +%Y-%m-%dT%H:%M:%SZ > "$target/usr/share/prosperus/instalado"
 # El registro del Live va en memoria; en disco se guarda para poder ver qué falló al arrancar.
 mkdir -p "$target/etc/systemd/journald.conf.d" "$target/var/log/journal"
 printf '[Journal]\nStorage=persistent\n' > "$target/etc/systemd/journald.conf.d/zz-prosperus-disco.conf"
+# Núcleo actualizable con apt: /usr/libexec/prosperus-uki rehace la imagen de arranque con estas
+# opciones al instalar uno nuevo. El hold solo hace falta en el USB Live (arranca con el de la ISO).
+mkdir -p "$target/etc/kernel" "$target/var/lib/prosperus/uki"
+echo "$cmdline" > "$target/etc/kernel/cmdline"
+echo "$kernel_version" > "$target/var/lib/prosperus/uki/actual"
+if command -v apt-mark >/dev/null && [ -d "$target/var/lib/dpkg" ]; then
+    chroot "$target" apt-mark unhold linux-image-amd64 "linux-image-$kernel_version" >/dev/null || true
+fi
 
 cp "$work/initramfs-prosperus.img" "$target/boot/initramfs-prosperus.img"
 cp "$work/dracut-disco.log" "$target/usr/share/prosperus/dracut-disco.log"

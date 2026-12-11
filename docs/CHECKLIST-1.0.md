@@ -12,12 +12,16 @@ Marca: `[x]` hecho · `[ ]` pendiente. Anotar fecha y equipo al marcar.
 
 ## 0. Bloqueantes de base
 
-- [ ] **Núcleo actualizable.** Hoy está fijado con `apt-mark hold` porque el
-      `prosperus.efi` instalado no se regenera solo. Hace falta un gancho
-      (p. ej. en `/etc/kernel/postinst.d/`) que reconstruya el UKI al actualizar
-      el núcleo, y quitar el `hold`. Sin esto no hay parches de seguridad del núcleo.
-- [ ] **Actualizar PrOSperus sin reinstalar.** Decidir el mecanismo (paquete `.deb`
-      propio en un repositorio apt, o similar) y probar 0.9 → 1.0 conservando `home/`.
+- [x] **Núcleo actualizable** (2026-12-11): `/etc/kernel/postinst.d/zz-prosperus-uki` →
+      `/usr/libexec/prosperus-uki` rehace `prosperus.efi` y guarda la de antes como
+      «PrOSperus (anterior)» en el menú de arranque. Sin `hold` en disco (sigue en el USB Live).
+      Probado en contenedor con un núcleo real de Debian (6.12.118 → 6.12.121).
+      Falta: primera actualización en el portátil y en el PC del trabajo.
+- [x] **Actualizar PrOSperus sin reinstalar** (2026-12-11): paquete `prosperus-desktop`
+      (`scripts/build-deb.sh`) en un repositorio apt firmado en GitHub Pages
+      (`scripts/publicar-apt.sh`); el botón Actualizar usa apt. Probado en contenedor:
+      instalar, actualizar, volver atrás y rechazo de un índice manipulado.
+      Falta: probar 0.9 → 1.0 conservando `home/` en un equipo real.
 - [x] **SwayFX compilado en la receta**: sustituido por `sway` de Debian (2026-11-07);
       SwayFX dejaba huecos sin repintar con AMD + NVIDIA.
 - [ ] **Secure Boot:** firmar `prosperus.efi` (claves propias con `sbctl` o shim), o
@@ -49,7 +53,8 @@ en **al menos dos equipos distintos**: el portátil HP (híbrido NVIDIA) y uno
 con gráfica solo integrada.
 
 - [x] Portátil del autor: funciona (05-11-2026). Pasar el detalle a PRUEBAS-MINIMAS.
-- [ ] Segundo equipo: portátil del trabajo, en dual boot (probablemente con Windows,
+- [x] Segundo equipo: dual boot hecho en el PC del trabajo (y en el portátil).
+- [ ] Pasar las pruebas en el PC del trabajo: portátil del trabajo, en dual boot (probablemente con Windows,
       BitLocker y Secure Boot: ver bloqueante de Secure Boot en la sección 0).
 
 - [ ] Arranque UEFI, gráfica integrada, NVIDIA híbrida, monitor externo.

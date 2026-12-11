@@ -1,0 +1,132 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Rehace la imagen de arranque (UKI) de PrOSperus instalado en disco al instalar o quitar un núcleo.
+# La llaman los ganchos /etc/kernel/postinst.d/zz-prosperus-uki y postrm.d/zz-prosperus-uki.
+#   prosperus-uki instalar VERSIÓN [VMLINUZ]   EFI/prosperus/prosperus.efi con ese núcleo; la de antes
+#                                              pasa a prosperus-anterior.efi, «PrOSperus (anterior)» en
+#                                              el menú de arranque del equipo, por si el nuevo no arranca.
+#   prosperus-uki quitar VERSIÓN               si era el de la anterior, la borra con su entrada.
+#   prosperus-uki preparar                     en un equipo instalado antes de esto: guarda las opciones de
+#                                              arranque y suelta el hold del núcleo y de Sway. La llaman el
+#                                              paquete y Actualizar antes de apt (dentro de dpkg, apt-mark no puede).
+# Pruebas: PROSPERUS_ESP=carpeta usa esa carpeta como partición EFI y no toca las entradas de arranque.
+set -euo pipefail
+
+STATE=/var/lib/prosperus/uki  # «actual» y «anterior»: versión del núcleo de cada imagen
+ESP_TYPE=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
+say() { echo "PrOSperus: $*"; }
+die() { echo "PrOSperus: $*" >&2; exit 1; }
+
+[ -f /usr/share/prosperus/instalado ] || exit 0  # USB Live: arranca siempre con el núcleo de la ISO
+action=${1:-} version=${2:-}
+mkdir -p "$STATE"
+if [ "$action" = preparar ]; then
+    grep -q 'rd.live' /proc/cmdline && exit 0
+    mkdir -p /etc/kernel
+    [ -s /etc/kernel/cmdline ] || sed 's/^BOOT_IMAGE=[^ ]* //' /proc/cmdline > /etc/kernel/cmdline
+    [ -s "$STATE/actual" ] || uname -r > "$STATE/actual"
+    # Sway ya es el de Debian (no SwayFX): también puede actualizarse.
+    apt-mark showhold 2>/dev/null | grep -E '^(linux-image-|sway|libwlroots)' | xargs -r apt-mark unhold 2>/dev/null || true
+    exit 0
+fi
+[ -n "$version" ] || die 'uso: prosperus-uki instalar|quitar VERSIÓN [VMLINUZ] | preparar'
+work=$(mktemp -d); mounted=
+cleanup() { [ -z "$mounted" ] || umount "$mounted"; rm -rf "$work"; }
+trap cleanup EXIT
+
+# Partición EFI donde el instalador dejó EFI/prosperus (montándola si hace falta).
+esp= esp_dev=
+if [ -n "${PROSPERUS_ESP:-}" ]; then
+    esp=$PROSPERUS_ESP
+else
+    for dev in $(lsblk -rno PATH,PARTTYPE | awk -v t=$ESP_TYPE 'tolower($2) == t {print $1}'); do
+        mnt=$(findmnt -rno TARGET "$dev" | head -1)
+        if [ -z "$mnt" ]; then
+            mnt=$work/esp; mkdir -p "$mnt"
+            mount "$dev" "$mnt" 2>/dev/null || continue
+            mounted=$mnt
+        fi
+        if [ -f "$mnt/EFI/prosperus/prosperus.efi" ]; then esp=$mnt esp_dev=$dev; break; fi
+        if [ -n "$mounted" ]; then umount "$mounted"; mounted=; fi
+    done
+fi
+[ -n "$esp" ] && [ -d "$esp/EFI/prosperus" ] || die 'no encuentro la partición EFI con EFI/prosperus.'
+dir=$esp/EFI/prosperus
+current=$(cat "$STATE/actual" 2>/dev/null || true)
+previous=$(cat "$STATE/anterior" 2>/dev/null || true)
+
+boot_entry() {  # boot_entry crear|borrar: «PrOSperus (anterior)» en el menú de arranque del equipo
+    [ -z "${PROSPERUS_ESP:-}" ] && [ -d /sys/firmware/efi/efivars ] && [ -n "$esp_dev" ] || return 0
+    local label='PrOSperus (anterior)' n order
+    for n in $(efibootmgr | sed -n "s/^Boot\([0-9A-Fa-f]\{4\}\)\*\? $label.*/\1/p"); do efibootmgr -q -b "$n" -B; done
+    [ "$1" = crear ] || return 0
+    order=$(efibootmgr | awk '/^BootOrder:/ {print $2}')
+    n=$(efibootmgr --create --disk "/dev/$(lsblk -no PKNAME "$esp_dev")" --part "$(cat "/sys/class/block/${esp_dev##*/}/partition")" \
+        --label "$label" --loader '\EFI\prosperus\prosperus-anterior.efi' | sed -n "s/^Boot\([0-9A-Fa-f]\{4\}\)\*\? $label.*/\1/p" | head -1)
+    efibootmgr -q --bootorder "${order:+$order,}$n"  # al final: se arranca con la nueva
+}
+
+if [ "$action" = quitar ]; then
+    if [ "$version" = "$previous" ]; then
+        rm -f "$dir/prosperus-anterior.efi" "$STATE/anterior"
+        boot_entry borrar
+        say "imagen anterior ($version) borrada junto con su núcleo."
+    elif [ "$version" = "$current" ]; then
+        echo "PrOSperus: ¡se ha quitado el núcleo $version, el que usa la imagen de arranque! Vuelve a instalarlo." >&2
+    fi
+    exit 0
+fi
+[ "$action" = instalar ] || die "acción desconocida: $action"
+
+# Un núcleo más viejo que el de la imagen (reinstalar uno antiguo) no la sustituye.
+if [ -n "$current" ] && dpkg --compare-versions "$version" lt "$current"; then
+    say "el núcleo $version es anterior al de la imagen de arranque ($current); se deja como está."
+    exit 0
+fi
+vmlinuz=${3:-/boot/vmlinuz-$version}
+[ -f "$vmlinuz" ] && [ -d "/usr/lib/modules/$version" ] || die "falta $vmlinuz o los módulos de $version."
+[ -s /etc/kernel/cmdline ] || die 'falta /etc/kernel/cmdline (opciones de arranque); lo escribe el instalador.'
+
+say "preparando la imagen de arranque con el núcleo $version (un minuto)..."
+# Mismas opciones que el instalador a disco (prosperus-instalar-disco).
+dracut --force --no-hostonly --no-hostonly-cmdline --no-early-microcode \
+    --omit 'dmsquash-live prosperus-persist hwdb' \
+    --add-drivers 'nvme ahci sd_mod ext4 virtio_pci virtio_blk virtio_gpu' \
+    "$work/initramfs.img" "$version" > "$work/dracut.log" 2>&1 \
+    || { cat "$work/dracut.log" >&2; die "dracut ha fallado; la imagen de arranque sigue como estaba."; }
+initrds=(--initrd="$work/initramfs.img")
+read -r f m st < <(awk -F': *' '/^cpu family/ {f = $2} /^model\t/ {m = $2} /^stepping/ {print f, m, $2; exit}' /proc/cpuinfo) || true
+ucode=/usr/lib/firmware/intel-ucode/$(printf '%02x-%02x-%02x' "${f:-0}" "${m:-0}" "${st:-0}")
+if grep -q GenuineIntel /proc/cpuinfo && [ -f "$ucode" ]; then
+    mkdir -p "$work/ucode/kernel/x86/microcode"
+    cp "$ucode" "$work/ucode/kernel/x86/microcode/GenuineIntel.bin"
+    (cd "$work/ucode" && find . | cpio -o -H newc --quiet) > "$work/ucode.cpio"
+    initrds=(--initrd="$work/ucode.cpio" "${initrds[@]}")
+fi
+ukify build --linux="$vmlinuz" --uname="$version" "${initrds[@]}" --cmdline="$(cat /etc/kernel/cmdline)" \
+    --os-release=@/etc/os-release --output="$work/prosperus.efi" >/dev/null
+
+# Primero la nueva entera en la partición; solo entonces se mueven las otras.
+need=$(( $(stat -c %s "$work/prosperus.efi") / 1024 + 1024 ))
+esp_free() { df -k --output=avail "$esp" | tail -1; }
+rotate=1
+[ "$version" != "$current" ] || rotate=  # el mismo núcleo otra vez (p. ej. un módulo DKMS): no hay anterior nueva
+if [ "$(esp_free)" -lt "$need" ] && [ -f "$dir/prosperus-anterior.efi" ]; then
+    say 'la partición EFI va justa: se borra la imagen anterior para que quepa la nueva.'
+    rm -f "$dir/prosperus-anterior.efi" "$STATE/anterior"; boot_entry borrar
+fi
+[ "$(esp_free)" -ge "$need" ] || die "la partición EFI no tiene sitio ($(( $(esp_free) / 1024 )) MiB libres, hacen falta $(( need / 1024 ))). La imagen de arranque sigue como estaba."
+cp "$work/prosperus.efi" "$dir/prosperus.efi.nuevo"
+sync
+if [ -n "$rotate" ] && [ -f "$dir/prosperus.efi" ]; then
+    mv "$dir/prosperus.efi" "$dir/prosperus-anterior.efi"
+    [ -n "$current" ] && echo "$current" > "$STATE/anterior"
+    boot_entry crear
+fi
+mv "$dir/prosperus.efi.nuevo" "$dir/prosperus.efi"
+sync
+echo "$version" > "$STATE/actual"
+cp "$work/initramfs.img" /boot/initramfs-prosperus.img
+cp "$vmlinuz" /boot/vmlinuz-prosperus
+echo '*** Reinicia para usar el núcleo nuevo. ***' > /run/reboot-required 2>/dev/null || true
+say "imagen de arranque lista con el núcleo $version. Reinicia para usarlo."

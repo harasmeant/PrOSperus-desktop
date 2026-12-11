@@ -1,0 +1,5 @@
+# PrOSperus: el escritorio y sus ganchos, firmados (scripts/publicar-apt.sh).
+Types: deb
+URIs: https://harasmeant.github.io/PrOSperus-desktop/apt
+Suites: ./
+Signed-By: /usr/share/keyrings/prosperus-archive-keyring.gpg

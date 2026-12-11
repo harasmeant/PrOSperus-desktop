@@ -2,6 +2,15 @@
 
 ## Sin publicar
 
+- Actualizaciones con apt: PrOSperus es el paquete `prosperus-desktop` de un repositorio apt firmado
+  (GitHub Pages) y el botón Actualizar lo instala junto con el resto del sistema. «Volver a la versión
+  anterior» instala la publicada justo antes. Elegir una rama de GitHub queda en las opciones avanzadas.
+  Los equipos instalados antes reciben la fuente y la clave del repositorio en su primer Actualizar.
+- Núcleo actualizable: ya no está retenido en los equipos instalados en disco. Al instalarse uno nuevo
+  se rehace la imagen de arranque y la anterior queda como «PrOSperus (anterior)» en el menú de
+  arranque del equipo, por si el nuevo no arranca (si la partición EFI tiene sitio para las dos).
+  Sway, que ya es el de Debian, también se actualiza.
+- Bandeja del sistema: los iconos de Discord, Steam, Telegram… en el dock, con su menú.
 - Sway en lugar de SwayFX: con AMD + NVIDIA, al mover el ratón quedaban huecos que dejaban ver el
   fondo. Se pierden las esquinas redondeadas, las sombras y el apagado de las ventanas sin foco.
   En Debian ya no se compila nada: es el `sway` del sistema. La consola pasa al 90 % de opacidad.
