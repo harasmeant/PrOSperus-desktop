@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 from PySide6.QtCore import QEasingCurve, QEvent, QFileSystemWatcher, QParallelAnimationGroup, QPoint, QPointF, QPropertyAnimation, QRect, QRectF, QSettings, QSize, QSizeF, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut, QTextCharFormat, QTextCursor
+from PySide6.QtGui import QColor, QCursor, QFont, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QInputDialog,
     QLabel, QLayout, QMenu, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
     QPlainTextEdit, QPushButton, QScrollArea, QSizeGrip, QSplitter, QStackedWidget,
@@ -1334,6 +1334,9 @@ class Desktop(QMainWindow):
         self.dock.setContentsMargins(0, 0, 0, 7); self.dock.setSpacing(8)
         self.dock_scroll.setWidget(self.dock_content); dock_layout.addWidget(self.dock_scroll)
         layout.addWidget(self.dock_frame)
+        # Oculto sin soltar su sitio: el mapa no se recoloca cada vez que el dock aparece.
+        retain = self.dock_frame.sizePolicy(); retain.setRetainSizeWhenHidden(True); self.dock_frame.setSizePolicy(retain)
+        self.dock_peek = QTimer(self, interval=250, timeout=self.peek_dock)
         footer = QHBoxLayout()
         self.status = label('Un clic selecciona · Doble clic abre · Clic derecho para más acciones', 'muted'); self.status.setWordWrap(True)
         footer.addWidget(self.status, 1)
@@ -1516,8 +1519,14 @@ class Desktop(QMainWindow):
     # Ajusta el entorno visual para accesibilidad
     def apply_accessibility(self):
         self.apply_appearance()
+        look = self.accessibility.look
         self.dock_scroll.setFixedHeight(max(62, round(62 * self.accessibility.text_scale / 100),
-                                            80 if self.accessibility.large_buttons else 62))
+                                            80 if self.accessibility.large_buttons else 62, look.dock_icons + 40))
+        self.clock.setVisible(look.show_clock); self.clock.tick()
+        if look.dock_autohide:
+            self.dock_peek.start()
+        else:
+            self.dock_peek.stop(); self.dock_frame.show()
         for panel in self.panels.values():
             panel.colors = self.accessibility.palette(palette_for(self.vault, panel.path.parent))
             panel.wallpaper = None if self.accessibility.high_contrast else wallpaper_for(self.vault, panel.path)
@@ -1630,6 +1639,10 @@ class Desktop(QMainWindow):
     def open_display_settings(self):
         from .display_settings import DisplayDialog
         dialog = DisplayDialog(self); show_dialog(dialog)
+
+    def open_personalization(self):
+        from .personalization import PersonalizationDialog
+        dialog = PersonalizationDialog(self); show_dialog(dialog)
 
     def open_accessibility(self):
         dialog = AccessibilityDialog(self); show_dialog(dialog)
@@ -2258,9 +2271,10 @@ class Desktop(QMainWindow):
             item = self.dock.takeAt(0)
             if item.widget():
                 item.widget().hide(); item.widget().deleteLater()
+        size = QSize(self.accessibility.look.dock_icons, self.accessibility.look.dock_icons)
         def add_access(item):
             self.dock.addWidget(item)
-            item.ensurePolished()
+            item.setIconSize(size); item.ensurePolished()
             icon_width = item.iconSize().width() + 8 if not item.icon().isNull() else 0
             available = 260 - 34 - icon_width
             full_text = item.text()
@@ -2296,9 +2310,15 @@ class Desktop(QMainWindow):
             item.setObjectName('minimized' if panel.minimized else 'openNote')
             add_access(item)
         self.dock.addStretch()
-        for key, item in (self.tray.items.items() if getattr(self, 'tray', None) else []):
+        tray = getattr(self, 'tray', None) if self.accessibility.look.show_tray else None
+        for key, item in (tray.items.items() if tray else []):
             if not item.get('passive'):
                 self.dock.addWidget(self.tray_button(key, item))
+
+    def peek_dock(self):
+        area = self.dock_frame.geometry().adjusted(0, -24, 0, 24)
+        near = area.contains(self.dock_frame.parentWidget().mapFromGlobal(QCursor.pos()))
+        self.dock_frame.setVisible(near or self.dock_frame.isAncestorOf(QApplication.focusWidget()))
 
     def tray_button(self, key, item):
         """Icono de la bandeja en el dock: clic abre la aplicación, clic derecho su menú."""
@@ -2315,7 +2335,7 @@ class Desktop(QMainWindow):
         if icon.isNull():
             widget.setText(item['title'][:14])
         else:
-            widget.setIcon(icon); widget.setIconSize(QSize(22, 22))
+            widget.setIcon(icon); widget.setIconSize(QSize(self.accessibility.look.dock_icons, self.accessibility.look.dock_icons))
 
         def fill(menu, entries):
             for entry_id, text, enabled, separator, children in entries:

@@ -1,6 +1,6 @@
 """User preferences shared by native widgets and the painted desktop."""
 # SPDX-License-Identifier: GPL-3.0-only
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import os
 from pathlib import Path
 import re
@@ -10,6 +10,8 @@ from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout,
                               QLabel, QPushButton, QVBoxLayout)
+
+from .personalization import Look
 
 
 def installed(family):
@@ -26,6 +28,7 @@ class Accessibility:
     high_contrast: bool = False
     single_click: bool = False
     font: str = 'DejaVu Sans'
+    look: Look = field(default_factory=Look)  # Personalización
 
     # Carga la configuración de accesibilidad desde QSettings, validando valores seguros
     # y aplicando defaults (100) si los valores son inválidos o no están en la lista permitida.
@@ -40,13 +43,16 @@ class Accessibility:
         font = str(settings.value('accessibility/font', 'DejaVu Sans'))
         return cls(scale if scale in (100, 125, 150) else 100,
                    flag('large_buttons'), flag('high_contrast'), flag('single_click'),
-                   font if installed(font) else 'DejaVu Sans')  # desinstalada: la de siempre
+                   font if installed(font) else 'DejaVu Sans',  # desinstalada: la de siempre
+                   Look.load(settings))
 
     # Guarda la configuración actual en QSettings y síncroniza con el archivo de configuración.
     # Devuelve True si el estado de escritura es NoError.
     def save(self, settings):
         for key, value in vars(self).items():
-            settings.setValue('accessibility/' + key, value)
+            if key != 'look':
+                settings.setValue('accessibility/' + key, value)
+        self.look.save(settings)
         settings.sync()
         return settings.status() == QSettings.Status.NoError
 
@@ -56,6 +62,7 @@ class Accessibility:
 
     # Ajusta los colores del palette a alto contraste si está activado, dejando pasar si no.
     def palette(self, palette):
+        palette = self.look.palette(palette)
         if self.high_contrast:
             palette.base = palette.panel = palette.card = '#000000'
             palette.hover = '#242424'
@@ -84,7 +91,7 @@ class Accessibility:
         ''' % (boxes, '2px' if self.high_contrast else '1px', palette.accent, palette.hover, palette.text)
         if self.large_buttons:
             css += 'QPushButton { min-height: 30px; padding: 12px 20px; }'
-        return css
+        return self.look.css(css, palette)
 
 
 # Letras que se ofrecen, si están instaladas (paquetes fonts-atkinson-hyperlegible, fonts-opendyslexic, fonts-inter,
@@ -161,7 +168,8 @@ class AccessibilityDialog(QDialog):
     def apply(self):
         before = self.shell.accessibility.font
         options = Accessibility(self.scale.currentData(), self.large.isChecked(),
-                                self.contrast.isChecked(), self.single.isChecked(), self.font.currentData())
+                                self.contrast.isChecked(), self.single.isChecked(), self.font.currentData(),
+                                self.shell.accessibility.look)
         try:
             write_fontconfig(options.font)
         except OSError:

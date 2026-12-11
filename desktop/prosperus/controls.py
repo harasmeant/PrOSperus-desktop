@@ -99,7 +99,8 @@ class ControlsDialog(QDialog):
         layout.addWidget(monitors)
 
         # Botones para abrir ajustes generales del sistema (accesibilidad y drivers).
-        for title, action in [('Accesibilidad y botones…', shell.open_accessibility),
+        for title, action in [('Personalización…', shell.open_personalization),
+                              ('Accesibilidad y botones…', shell.open_accessibility),
                               ('Hardware y drivers…', shell.open_hardware),
                               ('Destinos de archivos…', self.open_destinations),
                               ('Permisos de carpetas…', self.open_permissions)]:
