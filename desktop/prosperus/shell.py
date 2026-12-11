@@ -9,10 +9,10 @@ from pathlib import Path
 import subprocess
 import sys
 
-from PySide6.QtCore import QEasingCurve, QEvent, QFileSystemWatcher, QParallelAnimationGroup, QPoint, QPointF, QPropertyAnimation, QRect, QRectF, QSettings, QSizeF, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut, QTextCharFormat, QTextCursor
+from PySide6.QtCore import QEasingCurve, QEvent, QFileSystemWatcher, QParallelAnimationGroup, QPoint, QPointF, QPropertyAnimation, QRect, QRectF, QSettings, QSize, QSizeF, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QInputDialog,
-    QLabel, QLayout, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
+    QLabel, QLayout, QMenu, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
     QPlainTextEdit, QPushButton, QScrollArea, QSizeGrip, QSplitter, QStackedWidget,
     QTextBrowser, QVBoxLayout, QWidget, QStyle)
 
@@ -52,6 +52,8 @@ from .accessibility import Accessibility, AccessibilityDialog
 from .hardware import HardwareDialog
 from .focus_trap import cycle_focus, focus_first
 from .window_switcher import WindowSwitcher
+from gi.repository import GLib
+from .tray import Tray, argb_to_bgra
 
 STYLE = Palette().css()
 
@@ -1233,6 +1235,10 @@ class Desktop(QMainWindow):
         self.windows.search_requested.connect(self.toggle_applications)
         self.recent = {}  # ('app', id) o ('note', ruta) → última vez que tuvo el foco
         self.switcher = WindowSwitcher(self)
+        try:
+            self.tray = Tray(self.update_dock)
+        except GLib.Error:  # sin bus de sesión (pruebas, consola): sin bandeja
+            self.tray = None
         self.switcher.chosen.connect(self.switch_to)
         self.windows.switch_step.connect(self.switch_windows)
         self.windows.focused.connect(lambda con_id: self.touch(('app', con_id)))
@@ -2290,6 +2296,47 @@ class Desktop(QMainWindow):
             item.setObjectName('minimized' if panel.minimized else 'openNote')
             add_access(item)
         self.dock.addStretch()
+        for key, item in (self.tray.items.items() if getattr(self, 'tray', None) else []):
+            if not item.get('passive'):
+                self.dock.addWidget(self.tray_button(key, item))
+
+    def tray_button(self, key, item):
+        """Icono de la bandeja en el dock: clic abre la aplicación, clic derecho su menú."""
+        widget = QPushButton(); widget.setObjectName('tray')
+        widget.setCursor(Qt.CursorShape.PointingHandCursor)
+        widget.setToolTip(item['title']); widget.setAccessibleName(item['title'])
+        if item['pixmap']:
+            width, height, data = item['pixmap']
+            icon = QIcon(QPixmap.fromImage(QImage(argb_to_bgra(data), width, height, QImage.Format.Format_ARGB32)))
+        elif item['theme_path'] and Path(item['theme_path'], item['icon_name'] + '.png').is_file():
+            icon = QIcon(str(Path(item['theme_path'], item['icon_name'] + '.png')))
+        else:
+            icon = QIcon.fromTheme(item['icon_name'])
+        if icon.isNull():
+            widget.setText(item['title'][:14])
+        else:
+            widget.setIcon(icon); widget.setIconSize(QSize(22, 22))
+
+        def fill(menu, entries):
+            for entry_id, text, enabled, separator, children in entries:
+                if separator:
+                    menu.addSeparator()
+                elif children:
+                    fill(menu.addMenu(text), children)
+                else:
+                    action = menu.addAction(text); action.setEnabled(enabled)
+                    action.triggered.connect(lambda checked=False, i=entry_id: self.tray.menu_clicked(key, i))
+
+        def show_menu():
+            menu = QMenu(self)  # del escritorio: el dock se rehace y borraría el botón con el menú abierto
+            fill(menu, self.tray.menu(key))
+            if not menu.isEmpty():
+                menu.exec(widget.mapToGlobal(QPoint(0, -menu.sizeHint().height())))
+            menu.deleteLater()
+        widget.clicked.connect(lambda: show_menu() if item['is_menu'] else self.tray.activate(key, 0, 0, show_menu))
+        widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        widget.customContextMenuRequested.connect(lambda pos: show_menu())
+        return widget
 
     def ask_power(self, action):
         if not self.system_session:

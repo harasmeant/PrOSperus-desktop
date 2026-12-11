@@ -48,6 +48,8 @@ class Palette:
         QPushButton:checked {{ background: {self.hover}; border: 1px solid {self.accent}; }}
         QPushButton:disabled {{ color: {self.muted}; border-color: {self.panel}; }}
         QPushButton#minimized {{ background: {self.hover}; border: 1px solid {self.accent}; }}
+        QPushButton#tray {{ background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(0, 0, 0, 0.6); border-radius: 10px; padding: 6px 8px; }}
+        QPushButton#tray:hover {{ background: rgba(0, 0, 0, 0.7); border-color: {self.accent}; }}
         QPushButton::menu-indicator {{ image: url({arrow('down', self.muted)}); width: 10px; height: 6px;
                        subcontrol-origin: padding; subcontrol-position: right center; right: 12px; }}
         QPushButton#menuButton {{ text-align: center; padding-right: 34px; }}
