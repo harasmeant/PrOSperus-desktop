@@ -415,7 +415,7 @@ class MapNode(QPushButton):
             paths = list(selection) if self.path in selection else [self.path]
             self.press = None; self.surface.dragging = self; self.surface.drag_hotspot = press
             file_drag(self, paths, press)
-            self.surface.dragging = None; self.setDown(False)
+            self.surface.dragging = None; self.surface.end_hover(); self.setDown(False)
             return
         super().mouseMoveEvent(event)
 
@@ -483,6 +483,7 @@ class MapNode(QPushButton):
         # se resaltan cuando hay varias (Ctrl+clic); el ratón quieto encima no cuenta.
         if len(self.surface.selection) == 1 and not self.hasFocus() and isinstance(QApplication.focusWidget(), MapNode):
             selected = False
+        selected = selected or self.surface.armed is self  # destino del arrastre: entrará dentro al soltar
         fill = QColor(colors.hover if selected or self.hasFocus() else colors.card)
         fill.setAlpha(255 if self.surface.shell.accessibility.high_contrast else (235 if self.center else 220))
         rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
@@ -555,9 +556,10 @@ class LeafNode(QPushButton):
     def paintEvent(self, event):
         p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         colors = self.surface.shell.colors
-        fill = QColor(colors.hover if self.underMouse() else colors.card); fill.setAlpha(200)
+        armed = self.surface.armed is self  # destino del arrastre
+        fill = QColor(colors.hover if self.underMouse() or armed else colors.card); fill.setAlpha(200)
         tint = file_color(self.path)  # tipo de archivo: icono y borde del color de su grupo
-        p.setBrush(fill); p.setPen(QPen(QColor(tint or colors.border), 1))
+        p.setBrush(fill); p.setPen(QPen(QColor(colors.accent) if armed else QColor(tint or colors.border), 2.5 if armed else 1))
         p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), self.height() / 2, self.height() / 2)
         if tint:
             veil = QColor(tint); veil.setAlpha(TINT_ALPHA)
@@ -573,6 +575,7 @@ class LeafNode(QPushButton):
 
 class Surface(QWidget):
     LEAVES = 4
+    HOLD_MS = 1000
     # Inicializa escritorio con nodos y soporte de arrastrar
     def __init__(self, shell):
         super().__init__()
@@ -586,6 +589,9 @@ class Surface(QWidget):
         self.expanding = None
         self.dragging = None
         self.manual = {}  # carpeta → {ruta: hueco} elegido arrastrando (solo esta sesión)
+        # Arrastrar encima de una carpeta: soltar rápido cambia el hueco; tras HOLD_MS se resalta y entra dentro.
+        self.hovered = self.armed = None
+        self.hold = QTimer(self, singleShot=True, interval=self.HOLD_MS, timeout=lambda: self.set_armed(self.hovered))
         self.center = MapNode(self, center=True)
         self.center.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
@@ -737,6 +743,38 @@ class Surface(QWidget):
         if event.mimeData().hasUrls():
             event.setDropAction(Qt.DropAction.CopyAction); event.accept()
 
+    def dragged_paths(self, widget):
+        return list(self.selection) if widget.path in self.selection else [widget.path]
+
+    def folder_under(self, widget, here):
+        """Carpeta del mapa bajo el centro de la tarjeta arrastrada; nunca ella misma ni algo de dentro."""
+        moving = self.dragged_paths(widget)
+        return next((w for w in self.nodes + self.leaves if w is not widget and w.isVisible()
+                     and getattr(w, 'path', None) is not None and w.path.is_dir() and w.geometry().contains(here)
+                     and not any(w.path.is_relative_to(p) for p in moving)), None)
+
+    def set_armed(self, widget):
+        previous, self.armed = self.armed, widget
+        for w in (previous, widget):
+            if w is not None:
+                w.update()
+
+    def end_hover(self):
+        self.hold.stop(); self.hovered = None; self.set_armed(None)
+
+    def dragMoveEvent(self, event):
+        if event.source() is not None and event.source() is self.dragging:
+            here = event.position().toPoint() - self.drag_hotspot + self.dragging.rect().center()
+            folder = self.folder_under(self.dragging, here)
+            if folder is not self.hovered:
+                self.end_hover(); self.hovered = folder
+                if folder is not None:
+                    self.hold.start()
+        event.accept()
+
+    def dragLeaveEvent(self, event):
+        self.end_hover()
+
     # Copiar archivos arrastrados a la carpeta correcta
     def dropEvent(self, event):
         if event.source() is not None and event.source() is self.dragging:
@@ -831,11 +869,11 @@ class Surface(QWidget):
     def drop(self, widget):
         self.dragging = None
         here = widget.geometry().center()
-        # Soltar una nota encima de una carpeta la mueve dentro; las carpetas solo cambian de hueco.
-        folder = widget.path.is_file() and next((w for w in self.nodes + self.leaves if w is not widget and w.isVisible()
-                       and getattr(w, 'path', None) is not None and w.path.is_dir() and w.geometry().contains(here)), None)
+        # Encima de una carpeta un segundo (resaltada): entra dentro. Soltado rápido: cambia de hueco.
+        folder = self.armed if self.armed is not None and self.armed is self.folder_under(widget, here) else None
+        self.end_hover()
         if folder:
-            self.arrange(); self.shell.move_to([widget.path], folder.path); return
+            self.arrange(); self.shell.move_to(self.dragged_paths(widget), folder.path); return
         target = min(range(len(self.slots)), key=lambda i: (self.slots[i][0] - here.x()) ** 2 + (self.slots[i][1] - here.y()) ** 2)
         manual = self.manual.setdefault(self.shell.folder, {})
         manual.update({w.path: i for w, i in self.slot_of.items()})
