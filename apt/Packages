@@ -1,0 +1,17 @@
+Package: prosperus-desktop
+Version: 0.5.1+202612111606.gb08f5c2
+Architecture: all
+Maintainer: PrOSperus <https://github.com/harasmeant/PrOSperus-desktop>
+Depends: python3, python3-pyside6.qtcore, python3-pyside6.qtgui, python3-pyside6.qtwidgets, python3-gi, sway, dracut, systemd-ukify, efibootmgr, cpio
+Filename: ./prosperus-desktop_0.5.1+202612111606.gb08f5c2_all.deb
+Size: 782348
+MD5sum: f8b96a8bf1f42ecb3aa7ba9586f07edc
+SHA1: b3cfd3235e65006a7f6b9d1ed4b61e4878a06b28
+SHA256: 47796c84d0be2d3ff949600fd1968f7622b19ea2604c240ea9f033662b23de43
+Section: x11
+Priority: optional
+Homepage: https://github.com/harasmeant/PrOSperus-desktop
+Description: Escritorio PrOSperus
+ El escritorio por proyectos de PrOSperus sobre Sway, sus programas y los ganchos
+ que rehacen la imagen de arranque al actualizar el núcleo.
+
