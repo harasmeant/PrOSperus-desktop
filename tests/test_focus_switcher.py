@@ -56,9 +56,16 @@ class OtherScreenTests(unittest.TestCase):
         from prosperus import window_manager as wm
         tree = {'nodes': [
             {'type': 'workspace', 'name': 'Casa', 'nodes': [{'type': 'con', 'id': 1, 'app_id': 'firefox', 'name': 'Web'}]},
-            {'type': 'workspace', 'name': '2', 'nodes': [{'type': 'con', 'id': 2, 'app_id': 'foot', 'name': 'Consola'}]}]}
+            {'type': 'workspace', 'name': '2', 'nodes': [{'type': 'con', 'id': 2, 'app_id': 'foot', 'name': 'Consola'}]},
+            {'type': 'workspace', 'name': '2 · ocultas', 'nodes': [{'type': 'con', 'id': 3, 'app_id': 'foot', 'name': 'Claude'}]}]}
         manager = wm.WindowManager(); manager.available = True; manager.workspace = 'Casa'
-        for focused, expected in (('2', [{'id': 2, 'name': 'Consola', 'hidden': False}]), ('Casa', None)):
+        expected_other = [{'id': 2, 'name': 'Consola', 'hidden': False}, {'id': 3, 'name': 'Claude', 'hidden': True}]
+        for focused, expected in (('2', expected_other), ('Casa', None)):
             spaces = [{'name': 'Casa', 'focused': focused == 'Casa'}, {'name': '2', 'focused': focused == '2'}]
             with mock.patch.object(wm, 'request', lambda kind, *a: tree if kind == 4 else spaces):
                 self.assertEqual(manager.other_screen_windows(), expected)
+        sent = []
+        with mock.patch.object(wm, 'request', lambda kind, *a: tree if kind == 4 else sent.append(a[0]) or []), \
+                mock.patch.object(manager, 'place'), mock.patch.object(manager, 'refresh'):
+            manager.focus(3, True)
+        self.assertEqual(sent[0], '[con_id=3] move container to workspace "2"')

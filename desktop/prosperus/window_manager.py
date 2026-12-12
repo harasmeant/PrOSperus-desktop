@@ -443,11 +443,13 @@ class WindowManager(QObject):
             name = next(w['name'] for w in request(1) if w.get('focused'))
             if name in (self.workspace, self._hidden()):
                 return None
-            ws = next(n for n in walk(request(4)) if n.get('type') == 'workspace' and n.get('name') == name)
+            spaces = {n.get('name'): n for n in walk(request(4)) if n.get('type') == 'workspace'}
         except (OSError, ValueError, KeyError, StopIteration):
             return None
-        return [{'id': n['id'], 'name': n.get('name') or n.get('app_id') or 'Aplicación', 'hidden': False}
-                for n in walk(ws) if is_app(n)]
+        # Super+M en esa pantalla las lleva a «<espacio> · ocultas»: salen apagadas, como en la principal.
+        return [{'id': n['id'], 'name': n.get('name') or n.get('app_id') or 'Aplicación', 'hidden': hidden}
+                for ws, hidden in ((name, False), (name + ' · ocultas', True)) if ws in spaces
+                for n in walk(spaces[ws]) if is_app(n)]
 
     # Actualiza lista de ventanas y emite cambios
     def refresh(self):
@@ -522,7 +524,10 @@ class WindowManager(QObject):
     def focus(self, con_id, hidden):
         try:
             if hidden:
-                request(0, f'[con_id={con_id}] move container to workspace {self._quoted(self.workspace)}')
+                # Vuelve al espacio del que se ocultó (el del proyecto u otra pantalla).
+                ws = next((w['name'] for w in walk(request(4)) if w.get('type') == 'workspace'
+                           and any(n.get('id') == con_id for n in walk(w))), self._hidden())
+                request(0, f'[con_id={con_id}] move container to workspace {self._quoted(ws.removesuffix(" · ocultas"))}')
                 self.place(con_id)
             request(0, f'[con_id={con_id}] focus')
         except (OSError, ValueError) as e:

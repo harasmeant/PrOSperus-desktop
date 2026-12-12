@@ -9,6 +9,7 @@
 # Volver a la versión instalada (o simplemente cerrar sesión o reiniciar):
 #   curl -fsSL https://raw.githubusercontent.com/harasmeant/PrOSperus-desktop/main/scripts/probar-rama.sh | sh -s -- volver
 # Otra rama: PROSPERUS_RAMA=nombre-de-rama antes de «sh».
+# Tu copia local sin subir: scripts/probar-rama.sh local
 set -eu
 
 rama=${PROSPERUS_RAMA:-main}
@@ -35,11 +36,17 @@ if [ "${1:-}" = volver ]; then
     exit 0
 fi
 
-echo "Bajando la rama «$rama»…"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-curl -fsSL "https://codeload.github.com/harasmeant/PrOSperus-desktop/tar.gz/refs/heads/$rama" | tar xz -C "$tmp"
-src=$(find "$tmp" -mindepth 3 -maxdepth 3 -type d -path '*/desktop/prosperus' | head -n 1)
+if [ "${1:-}" = local ]; then
+    # Tu copia sin subir: el código de desktop/prosperus junto a este script.
+    rama=local
+    src=$(cd "$(dirname "$0")/../desktop/prosperus" && pwd)
+else
+    echo "Bajando la rama «$rama»…"
+    curl -fsSL "https://codeload.github.com/harasmeant/PrOSperus-desktop/tar.gz/refs/heads/$rama" | tar xz -C "$tmp"
+    src=$(find "$tmp" -mindepth 3 -maxdepth 3 -type d -path '*/desktop/prosperus' | head -n 1)
+fi
 [ -n "$src" ] || { echo 'La descarga no trae desktop/prosperus.' >&2; exit 1; }
 
 # Comprobar que arranca antes de quitarte la interfaz que funciona.
