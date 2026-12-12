@@ -67,14 +67,33 @@ class DesktopExperienceTests(unittest.TestCase):
             more = next(leaf for leaf in mine if leaf.path is None)
             self.assertEqual(more.text_value, f'+{12 - (len(mine) - 1)} más')
 
-    def test_dropping_a_note_on_a_folder_moves_it_inside(self):
+    def test_quick_drop_on_a_folder_swaps_and_held_drop_moves_inside(self):
         self.window.navigate(self.root / 'Laboratorio')
         surface = self.window.surface
         note = next(n for n in surface.nodes if n.path.suffix == '.md')
         folder = next(n for n in surface.nodes if n.path.is_dir())
+        slot_note, slot_folder = surface.slot_of[note], surface.slot_of[folder]
         note.move(folder.geometry().center() - note.rect().center())
+        surface.drop(note)  # rápido: cambian de hueco
+        self.assertEqual((surface.slot_of[note], surface.slot_of[folder]), (slot_folder, slot_note))
+        self.assertFalse((folder.path / note.path.name).exists())
+        note.move(folder.geometry().center() - note.rect().center())
+        surface.hovered = folder; surface.hold.timeout.emit()  # un segundo encima
+        self.assertIs(surface.armed, folder)
         surface.drop(note)
         self.assertTrue((folder.path / note.path.name).exists())
+        self.assertIsNone(surface.armed)
+
+    def test_held_folder_moves_into_another_folder_but_not_into_its_own_leaf(self):
+        surface = self.window.surface
+        a = next(n for n in surface.nodes if n.path.name == 'Cuaderno')
+        lab = next(n for n in surface.nodes if n.path.name == 'Laboratorio')
+        own_leaf = next(l for l in surface.leaves if l.parent_node is lab and l.path and l.path.is_dir())
+        self.assertIsNone(surface.folder_under(lab, own_leaf.geometry().center()))
+        a.move(lab.geometry().center() - a.rect().center())
+        surface.hovered = lab; surface.hold.timeout.emit()
+        surface.drop(a)
+        self.assertTrue((self.root / 'Laboratorio/Cuaderno/Nota.md').exists())
 
     def test_browsing_covers_does_not_navigate_until_opened(self):
         self.window.navigate(self.root / 'Bienvenida')

@@ -11,14 +11,15 @@ from PySide6.QtWidgets import (QCalendarWidget, QHBoxLayout, QInputDialog, QLabe
                                QListWidgetItem, QMenu, QPushButton, QVBoxLayout, QWidget, QWidgetAction)
 
 from . import agenda
+from .personalization import Look
 
 SPANISH = QLocale(QLocale.Language.Spanish, QLocale.Country.Spain)
 
 
-def clock_text(now):
-    """«15:52 · jue 5 nov»: hora grande y fecha corta, sin punto en las abreviaturas."""
+def clock_text(now, look=None):
+    """«15:52 · jue 5 nov»: hora grande y fecha corta, sin punto en las abreviaturas; formato de Personalización."""
     day = SPANISH.toString(now.date(), 'ddd d MMM').replace('.', '')
-    return f'{now.strftime("%H:%M")}  ·  {day}'
+    return (look or Look()).clock(now, day)
 
 
 def day_heading(day, today):
@@ -180,9 +181,11 @@ class ClockButton(QPushButton):
 
     def tick(self):
         now = datetime.datetime.now()
-        self.setText(clock_text(now))
-        # Siguiente cambio de minuto (+ medio segundo de margen); tras suspender se corrige solo.
-        self.timer.start(max(500, (60 - now.second) * 1000 - now.microsecond // 1000 + 500))
+        look = self.shell.accessibility.look
+        self.setText(clock_text(now, look))
+        # Siguiente cambio de minuto o de segundo (+ margen); tras suspender se corrige solo.
+        step = 1 if look.clock_seconds else 60 - now.second
+        self.timer.start(max(500, step * 1000 - now.microsecond // 1000 + 500 * (not look.clock_seconds)))
 
     def open_calendar(self):
         if not self.menu.isVisible():

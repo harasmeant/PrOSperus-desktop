@@ -815,3 +815,18 @@ máximo rendimiento; 4) como referencia, una sesión GNOME para saber si es Sway
 - Un permiso por carpeta gana al automático. Ventana de permisos: botón «Automático».
 - `auto_root`: borrador de qwen2.5-coder:3b (el 7b no terminó); no servía (no miraba si la carpeta estaba dentro de Proyectos). Reescrita. Pruebas en `test_sandbox` (las de `AutoRootTest` las añadió otra sesión en paralelo).
 - Primeros permisos reales: FreeCAD (AltaIIID, aspiradora Autonoma, Cursos 3D) y VS Code (Máster Tienda, PrOSperus-desktop) con red; LibreOffice Calc automático sin red.
+
+## 2026-12-11 — Personalización
+
+- Controles del escritorio → «Personalización…» (`personalization.py`): color de acento propio (o automático), esquinas (rectas a muy redondeadas), opacidad del dock, tamaño de los iconos del dock, ocultar el dock hasta acercar el ratón, iconos de la bandeja sí/no, reloj sí/no, 12/24 h, segundos y fecha.
+- Se guarda en QSettings `look/` y va dentro de `Accessibility` (campo `look`): todos los sitios que ya pasaban por `accessibility.palette/css` lo reciben sin tocarlos. Alto contraste sigue ganando al acento.
+- Dock oculto: conserva su hueco (`retainSizeWhenHidden`) para que el mapa no se recoloque; aparece con el ratón cerca o con el foco dentro.
+- `clock_format` y `scale_radii`: borrador de qwen2.5-coder:7b; el de 12 h usaba `%H` con `%p` (salía «15:52 PM») y el radio no redondeaba («6.0px»). Corregidos. Pruebas en `test_personalization`.
+- No incluido: dock a un lado de la pantalla (hay que rehacer la distribución del escritorio).
+
+## 2026-12-11 — Arrastrar en el mapa: rápido cambia de sitio, un segundo encima entra
+
+- Cualquier tarjeta (nota, archivo o carpeta) soltada enseguida encima de otra cambia de hueco con ella, aunque sea una carpeta. Antes las notas entraban siempre y las carpetas nunca.
+- Si se queda 1 s (`Surface.HOLD_MS`) encima de una carpeta (tarjeta u hoja), la carpeta se resalta con el acento y al soltar entra dentro. Se mueve la selección entera si la tarjeta formaba parte de ella.
+- Una carpeta no se resalta encima de algo suyo (sus hojas), para no intentar meterla dentro de sí misma.
+- Escrito a mano (integración con el arrastre de Qt; nada puro que encargar al modelo local).
