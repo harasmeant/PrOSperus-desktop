@@ -1596,7 +1596,7 @@ class Desktop(QMainWindow):
             hidden_items.hide(self.folder, folders)
         except OSError as error:
             self.status.setText('No se ha podido ocultar: ' + str(error)); return
-        self.render()
+        self.refresh_projects()  # ocultas en Inicio: también fuera del tarjetero
         self.status.setText(f'{len(folders)} carpetas ocultas del escritorio. Clic derecho en el fondo → Mostrar ocultos.')
 
     def show_on_desktop(self, paths):
@@ -1604,18 +1604,18 @@ class Desktop(QMainWindow):
             hidden_items.unhide(self.folder, paths)
         except OSError as error:
             self.status.setText('No se ha podido mostrar: ' + str(error)); return
-        self.render()
+        self.refresh_projects()
         self.status.setText(f'{len(paths)} carpetas vuelven a verse en el escritorio.')
 
     def toggle_show_hidden(self):
         self.show_hidden = not self.show_hidden
-        self.render()
+        self.refresh_projects()
         self.status.setText('Se ven también las carpetas ocultas.' if self.show_hidden
                             else 'Las carpetas ocultas ya no se ven.')
 
     def refresh_projects(self):
         self.vault.forget_index()  # F5, Actualizar y las órdenes de archivo leen la bóveda de nuevo
-        self.project_paths = [p for p in self.vault.entries(self.vault.root) if p.is_dir()]
+        self.project_paths = [p for p in self.desktop_entries(self.vault.root) if p.is_dir()]
         self.render(); self.update_dock()
         if self.drawer.isVisible():
             self.drawer.filter_projects()

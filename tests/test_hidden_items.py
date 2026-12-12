@@ -68,6 +68,15 @@ class DesktopHiddenTests(unittest.TestCase):
         self.window.show_on_desktop([secret]); self.window.toggle_show_hidden()
         self.assertEqual(self.names(), {'Visible', 'Secreta'})
 
+    def test_hidden_at_home_leaves_the_drawer_until_show_hidden(self):
+        self.window.navigate(self.root)
+        self.window.hide_from_desktop([self.project])
+        self.assertNotIn(self.project, self.window.project_paths)
+        self.window.drawer.search.setText('Proyecto'); self.window.drawer.filter_projects()
+        self.assertEqual(self.window.drawer.filtered, [])
+        self.window.toggle_show_hidden()
+        self.assertIn(self.project, self.window.project_paths)
+
     def test_explorer_menu_has_no_desktop_options(self):
         menu = self.window.files.menu(None, [self.project / 'Secreta'], self.project)
         self.assertNotIn('Ocultar del escritorio', [a.text() for a in menu.actions()])

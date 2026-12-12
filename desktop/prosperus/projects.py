@@ -612,7 +612,8 @@ class ProjectDrawer(QFrame):
     # Filtra proyectos por búsqueda y actualiza lista
     def filter_projects(self):
         try:
-            self.filtered = self.shell.vault.search_projects(self.search.text())
+            self.filtered = [p for p in self.shell.vault.search_projects(self.search.text())
+                             if p in self.shell.project_paths]  # sin las ocultas en Inicio
         except (OSError, ValueError) as error:
             self.filtered = []
             self.shell.status.setText(str(error))
