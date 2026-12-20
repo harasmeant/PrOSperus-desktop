@@ -2,6 +2,8 @@
 
 ## Sin publicar
 
+- Los diálogos de las aplicaciones se abren encima, con su tamaño, en vez de entrar en Fibonacci; tampoco
+  entran al arrastrarlos ni con el botón Patrón.
 - Actualizaciones con apt: PrOSperus es el paquete `prosperus-desktop` de un repositorio apt firmado
   (GitHub Pages) y el botón Actualizar lo instala junto con el resto del sistema. «Volver a la versión
   anterior» instala la publicada justo antes. Elegir una rama de GitHub queda en las opciones avanzadas.

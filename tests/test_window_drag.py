@@ -139,9 +139,13 @@ class ManagerDropTest(unittest.TestCase):
         manager, saved = WindowManager(), []
         with patch('prosperus.window_manager.load_arrangement', return_value=Arrangement((11, 12, 13))), \
              patch('prosperus.window_manager.save_arrangement', side_effect=lambda a, *_: saved.append(a)), \
-             patch.object(manager, 'place') as place:
-            manager._handle_event({'change': 'new', 'container': {'id': 13, 'type': 'floating_con', 'app_id': 'inkscape'}})
-        place.assert_not_called()
+             patch('prosperus.window_manager.request', return_value=self.TREE), \
+             patch.object(manager, 'place') as place, patch.object(manager, 'arrange') as arrange:
+            # Sway avisa con «con» aunque en el árbol ya flote.
+            manager._handle_event({'change': 'new', 'container': {'id': 13, 'type': 'con', 'app_id': 'inkscape'}})
+            manager._dropped(Drop(13, (10, 10, 400, 300), AREA, 'DP-1', (0, 0)))   # arrastrarlo tampoco lo mete
+        place.assert_not_called(); arrange.assert_not_called()
+        self.assertEqual(len(saved), 1)
         self.assertIn(13, saved[0].loose)
         self.assertNotIn(13, dict(targets(self.TREE, self.WORKSPACES, 'DP-1', LayoutOptions(), saved[0])))
 

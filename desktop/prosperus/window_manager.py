@@ -148,6 +148,8 @@ class WindowManager(QObject):
         self._moved_at = 0.0
         # Hasta cuándo los cambios de geometría son nuestros (organizar), no arrastres.
         self._arranging_until = 0.0
+        # Diálogos abiertos: nunca entran en el patrón, ni al arrastrarlos ni con el botón Patrón.
+        self._dialogs = set()
 
     # Inicia hilo que gestiona ventanas flotantes en Sway
     def start(self):
@@ -185,7 +187,7 @@ class WindowManager(QObject):
     def _dropped(self, drop):
         """Ventana soltada tras arrastrarla: encaja en el hueco del patrón que tiene debajo (el que
         contiene su centro, o el más cercano) y la que lo ocupaba pasa al suyo."""
-        if self.mode != 'fibonacci':
+        if self.mode != 'fibonacci' or drop.con_id in self._dialogs:
             return
         try:
             arrangement = load_arrangement()
@@ -301,14 +303,16 @@ class WindowManager(QObject):
         if (c.get('window_properties') or {}).get('class') == DESKTOP_ID:
             return
         if change == 'new':
-            if c.get('type') == 'floating_con':
-                # Sway hace flotar al abrirse los diálogos (con ventana padre, tamaño fijo o tipo diálogo en X11):
-                # se quedan libres encima, y al reorganizar no entran en el patrón.
+            # El aviso sale antes de que Sway haga flotar los diálogos (con ventana padre, tamaño fijo o tipo
+            # diálogo en X11) y siempre dice «con»: el tipo bueno es el del árbol. Se quedan libres encima.
+            if any(n.get('id') == c['id'] and n.get('type') == 'floating_con' for n in walk(request(4))):
+                self._dialogs.add(c['id'])
                 self.leave_loose(c['id'])
                 return
             self.place(c['id'])
             self.refresh()
         elif change == 'close':
+            self._dialogs.discard(c['id'])
             if self.mode == 'fibonacci':
                 self.arrange_all()
             self.refresh()
@@ -371,18 +375,18 @@ class WindowManager(QObject):
             return
 
     def arrange_nearest(self):
-        """Patrón: en cada pantalla, todas las aplicaciones (también las que se dejaron libres) al
-        hueco del patrón que tienen más cerca."""
+        """Patrón: en cada pantalla, todas las aplicaciones (también las que se dejaron libres, salvo los
+        diálogos) al hueco del patrón que tienen más cerca."""
         if not self.available:
             return
         try:
             tree, workspaces = request(4), request(1)
             outputs = [w['output'] for w in workspaces if w.get('visible')]
             rects = floating_windows(tree)
-            order = []
+            order, dialogs = [], frozenset(self._dialogs)
             for output in outputs:
                 try:
-                    placements = targets(tree, workspaces, output, self.options_provider(), Arrangement())
+                    placements = targets(tree, workspaces, output, self.options_provider(), Arrangement(loose=dialogs))
                 except ValueError:
                     continue                # sin aplicaciones en esa pantalla
                 points = []
@@ -390,7 +394,7 @@ class WindowManager(QObject):
                     x, y, w, h = rects[con_id][0] if con_id in rects else (box.x, box.y, box.width, box.height)
                     points.append((x + w / 2, y + h / 2))
                 order += [placements[i][0] for i in nearest_order(points, [b for _, b in placements])]
-            save_arrangement(Arrangement(tuple(order)), {n.get('id') for n in walk(tree)})
+            save_arrangement(Arrangement(tuple(order), dialogs), {n.get('id') for n in walk(tree)})
         except (OSError, ValueError, KeyError) as e:
             self.message.emit(f'No se pudo organizar: {e}')
             return
