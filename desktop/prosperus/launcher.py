@@ -9,6 +9,7 @@ from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import QButtonGroup, QDialog, QPushButton, QHBoxLayout, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QVBoxLayout
 
 from .distro import current as current_distro
+from .file_colors import icon_for
 from .model import searchable
 
 
@@ -333,7 +334,7 @@ class ApplicationBrowser(QDialog):
             for path in paths:
                 is_dir = path.is_dir()
                 item_text = path.name if is_dir else path.stem
-                icon = symbol_icon('folder' if is_dir else 'note', self.shell.colors.accent)
+                icon = symbol_icon(icon_for(path), self.shell.colors.accent)
                 item = QListWidgetItem(item_text)
                 item.setIcon(icon)
                 item.setToolTip(str(path))
@@ -362,7 +363,7 @@ class ApplicationBrowser(QDialog):
                     continue
                 is_dir = path.is_dir()
                 item_text = path.name if is_dir else path.stem
-                icon = symbol_icon('folder' if is_dir else 'note', self.shell.colors.accent)
+                icon = symbol_icon(icon_for(path), self.shell.colors.accent)
                 item = QListWidgetItem(item_text)
                 item.setIcon(icon)
                 item.setToolTip(str(path))
@@ -470,7 +471,7 @@ class ApplicationBrowser(QDialog):
             if p in existing:
                 continue
             item = QListWidgetItem(p.name)
-            item.setIcon(symbol_icon('note', self.shell.colors.accent))
+            item.setIcon(symbol_icon(icon_for(p), self.shell.colors.accent))
             item.setToolTip(str(p))
             item.setData(Qt.ItemDataRole.UserRole, {'kind': 'system', 'path': p})
             self.list.addItem(item)

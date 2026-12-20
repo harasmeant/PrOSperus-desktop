@@ -32,7 +32,7 @@ from .code_blocks import separate_fences, style_code
 from .math_text import math_to_html
 from .theme_state import publish as publish_theme
 from .file_routing import project_root
-from .file_colors import color_for as file_color
+from .file_colors import color_for as file_color, icon_for
 from .archives import archive_ext
 TINT_ALPHA = 38  # velo del color del tipo sobre el fondo de la tarjeta (0-255)
 from .branches import branch, flourish
@@ -497,7 +497,7 @@ class MapNode(QPushButton):
             text = p.fontMetrics().elidedText(self.title, Qt.TextElideMode.ElideRight, self.width() - 46)
             p.drawText(QRectF(36, 0, self.width() - 44, self.height()), Qt.AlignmentFlag.AlignVCenter, text)
             return
-        kind = 'folder' if self.center or self.path.is_dir() else 'note'
+        kind = 'folder' if self.center else icon_for(self.path)
         tint = None if self.center else file_color(self.path)
         if tint:
             veil = QColor(tint); veil.setAlpha(TINT_ALPHA)  # el fondo toma un poco del color de su tipo
@@ -565,10 +565,10 @@ class LeafNode(QPushButton):
             veil = QColor(tint); veil.setAlpha(TINT_ALPHA)
             p.setBrush(veil); p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), self.height() / 2, self.height() / 2)
         if self.path is not None:
-            draw_symbol(p, QRectF(8, self.height() / 2 - 7, 14, 14), 'folder' if self.path.is_dir() else 'note', tint or colors.accent)
+            draw_symbol(p, QRectF(8, self.height() / 2 - 8, 16, 16), icon_for(self.path), tint or colors.accent)
         p.setPen(QColor(colors.text if self.path is not None else colors.muted))
         p.setFont(QFont(colors.font, self.surface.shell.accessibility.font_size(8)))
-        left = 26 if self.path is not None else 10
+        left = 28 if self.path is not None else 10
         text = p.fontMetrics().elidedText(self.text_value, Qt.TextElideMode.ElideRight, self.width() - left - 8)
         p.drawText(QRectF(left, 0, self.width() - left - 6, self.height()), Qt.AlignmentFlag.AlignVCenter, text)
 
@@ -1195,7 +1195,7 @@ class Explorer(QDialog):
             for path in entries:
                 item = QListWidgetItem(str(path.relative_to(self.folder)) if self.search.text().strip() else path.name)
                 item.setData(Qt.ItemDataRole.UserRole, path)
-                item.setIcon(symbol_icon('folder' if path.is_dir() else 'note', self.shell.colors.accent))
+                item.setIcon(symbol_icon(icon_for(path), self.shell.colors.accent))
                 self.items.addItem(item)
         except (OSError, ValueError) as error:
             self.location.setText(str(error))
@@ -2230,7 +2230,7 @@ class Desktop(QMainWindow):
             for path, origin in self.vault.trashed():
                 where = str(Path(origin).parent) if origin else ''
                 text = (path.stem if path.is_file() else path.name) + '   ·   ' + ('en ' + where if where not in ('', '.') else 'en Inicio')
-                item = QListWidgetItem(symbol_icon('folder' if path.is_dir() else 'note', self.colors.accent), text)
+                item = QListWidgetItem(symbol_icon(icon_for(path), self.colors.accent), text)
                 item.setData(Qt.ItemDataRole.UserRole, path.name); items.addItem(item)
             empty.setVisible(items.count() == 0)
             if items.count():
