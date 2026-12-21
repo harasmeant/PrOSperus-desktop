@@ -4,6 +4,8 @@
 
 - Los diálogos de las aplicaciones se abren encima, con su tamaño, en vez de entrar en Fibonacci; tampoco
   entran al arrastrarlos ni con el botón Patrón.
+- El vídeo en imagen en imagen de Zen/Firefox flota encima, en todos los escritorios, en vez de entrar
+  en el patrón.
 - Icono propio para cada tipo de archivo (impresora 3D para 3MF, las letras para PDF…) en el mapa, las
   listas, la papelera y el buscador. Se cambian en `colores-archivos.json`.
 - Actualizaciones con apt: PrOSperus es el paquete `prosperus-desktop` de un repositorio apt firmado
